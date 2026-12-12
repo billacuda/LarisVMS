@@ -523,15 +523,15 @@
     // Faces (global defaults; Faces.Enabled and Confidence can be set per camera too; the minimum
     // face size and clarity are global only).
     [SupplyParameterFromForm(FormName = "detection-settings")] private bool FacesEnabled { get; set; }
-    [SupplyParameterFromForm(FormName = "detection-settings")] private double FaceConfidence { get; set; } = FaceSettings.DefaultConfidence;
-    [SupplyParameterFromForm(FormName = "detection-settings")] private int FaceMinPx { get; set; } = FaceSettings.DefaultMinRecognitionPx;
-    [SupplyParameterFromForm(FormName = "detection-settings")] private int FaceMinClarity { get; set; } = FaceSettings.DefaultMinClarity;
-    [SupplyParameterFromForm(FormName = "detection-settings")] private double FaceMatchThreshold { get; set; } = FaceSettings.DefaultMatchThreshold;
-    [SupplyParameterFromForm(FormName = "detection-settings")] private double FaceClusterDistance { get; set; } = FaceSettings.DefaultClusterDistance;
-    [SupplyParameterFromForm(FormName = "detection-settings")] private int FaceClusterMinFaces { get; set; } = FaceSettings.DefaultClusterMinFaces;
+    [SupplyParameterFromForm(FormName = "detection-settings")] private double FaceConfidence { get; set; }
+    [SupplyParameterFromForm(FormName = "detection-settings")] private int FaceMinPx { get; set; }
+    [SupplyParameterFromForm(FormName = "detection-settings")] private int FaceMinClarity { get; set; }
+    [SupplyParameterFromForm(FormName = "detection-settings")] private double FaceMatchThreshold { get; set; }
+    [SupplyParameterFromForm(FormName = "detection-settings")] private double FaceClusterDistance { get; set; }
+    [SupplyParameterFromForm(FormName = "detection-settings")] private int FaceClusterMinFaces { get; set; }
     [SupplyParameterFromForm(FormName = "detection-settings")] private int FaceUnknownRetentionDays { get; set; }
-    [SupplyParameterFromForm(FormName = "detection-settings")] private string? FaceDetectorModel { get; set; } = FaceSettings.DefaultDetectorModel;
-    [SupplyParameterFromForm(FormName = "detection-settings")] private string? FaceEmbedderModel { get; set; } = FaceSettings.DefaultEmbedderModel;
+    [SupplyParameterFromForm(FormName = "detection-settings")] private string? FaceDetectorModel { get; set; }
+    [SupplyParameterFromForm(FormName = "detection-settings")] private string? FaceEmbedderModel { get; set; }
     [SupplyParameterFromForm(FormName = "detection-settings")] private bool SnapshotFaceNames { get; set; }
 
     // Native HTML substitute for Razor Pages' asp-page-handler multi-handler buttons — see Email.razor's

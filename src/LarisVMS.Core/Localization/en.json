@@ -2440,6 +2440,7 @@
   "server.camera.cameraNotFound": "Camera not found.",
   "server.camera.credentialsUndecryptable": "Stored credentials could not be decrypted ({message}). Delete and re-add this camera.",
   "server.camera.deviceServiceUriIsNot": "Device service URI is not a valid absolute URI.",
+  "server.camera.deviceServiceUriIsRtsp": "That's an RTSP stream address, not an ONVIF device service URL. To add a camera by its stream address, choose RTSP URL under Connect with.",
   "server.camera.enterTheCameraPasswordAgain": "Enter the camera's password again to change its address to a different host.",
   "server.camera.noValidDeviceUri": "Camera has no valid device service URI.",
   "server.camera.rtspUrlInvalid": "Enter the stream's address starting with rtsp:// or rtsps://, for example rtsp://192.168.1.50:554/stream1.",

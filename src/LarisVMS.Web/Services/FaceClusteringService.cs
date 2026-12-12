@@ -92,7 +92,7 @@ public sealed class FaceClusteringService(IServiceScopeFactory scopeFactory, Det
             var minFaces = Math.Max(2, await settings.GetAsync(FaceSettings.ClusterMinFacesKey, FaceSettings.DefaultClusterMinFaces, ct: ct));
             var embedding = FaceSettings.FromBytes(face.Embedding);
 
-            var assigned = await AssignAsync(db, faces, face, embedding, observation.NodePersonId, threshold, clusterSimilarity, ct);
+            var assigned = await AssignAsync(faces, face, embedding, observation.NodePersonId, threshold, clusterSimilarity, ct);
             if (assigned is null)
             {
                 var neighbours = _unassigned
@@ -149,7 +149,7 @@ public sealed class FaceClusteringService(IServiceScopeFactory scopeFactory, Det
     }
 
     /// <summary>Steps 1 and 2: the person this face belongs to, or null.</summary>
-    private async Task<Guid?> AssignAsync(ApplicationDbContext db, IFaceService faces, Face face, float[] embedding,
+    private async Task<Guid?> AssignAsync(IFaceService faces, Face face, float[] embedding,
         Guid? nodePersonId, double threshold, double clusterSimilarity, CancellationToken ct)
     {
         var best = new Dictionary<Guid, float>();

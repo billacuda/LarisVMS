@@ -601,7 +601,7 @@ else
         BackupWarnings = [];
         if (backup is not null)
         {
-            string AccelLabel(Node x) =>
+            static string AccelLabel(Node x) =>
                 x.AiAccelerator?.ToString()
                 ?? (string.IsNullOrWhiteSpace(x.DetectedAcceleratorsJson) || x.DetectedAcceleratorsJson == "[]" ? "none/CPU" : x.DetectedAcceleratorsJson.Trim('[', ']', '"'));
             if (!string.Equals(AccelLabel(backup), AccelLabel(n), StringComparison.OrdinalIgnoreCase))

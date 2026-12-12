@@ -395,7 +395,7 @@ public class EditModel(ICameraService cameraService, INodeService nodeService,
 
             // Stream addresses as saved, not as typed: one typed with a password in it is stored without.
             var after = rtspCamera ? await cameraService.GetAsync(Id.Value) : null;
-            string? StreamUri(Camera? c, CameraStreamRole role) => c?.Streams.FirstOrDefault(s => s.Role == role)?.RtspUri;
+            static string? StreamUri(Camera? c, CameraStreamRole role) => c?.Streams.FirstOrDefault(s => s.Role == role)?.RtspUri;
 
             var details = AuditDiff.Build(
                 AuditDiff.Of("Name", before?.Name, Name),

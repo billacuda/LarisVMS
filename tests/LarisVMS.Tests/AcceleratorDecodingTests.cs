@@ -154,7 +154,7 @@ public class AcceleratorDecodingTests
     }
 
     [Fact]
-    public void ABusyDeviceDropsTheFrameInsteadOfQueuingForever()
+    public async Task ABusyDeviceDropsTheFrameInsteadOfQueuingForever()
     {
         var scheduler = DeviceScheduler.For("test:" + Guid.NewGuid());
         using var holding = new ManualResetEventSlim();
@@ -168,7 +168,7 @@ public class AcceleratorDecodingTests
         Assert.Equal(0, result);
         Assert.Equal(1, scheduler.DroppedFrames);
         release.Set();
-        Assert.True(first.Result);
+        Assert.True(await first);
         Assert.True(scheduler.TryRun(() => 3, out var after));
         Assert.Equal(3, after);
     }

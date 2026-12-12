@@ -96,7 +96,7 @@ public static class AcceleratorDecoding
     internal static List<ObjectDetection> DecodeHailoNms(IReadOnlyList<RawTensor> outputs, IReadOnlyList<string> labels,
         DecodeThresholds thresholds, InferenceProfile profile)
     {
-        var data = outputs.FirstOrDefault()?.Data ?? throw new DecoderShapeException("Hailo NMS decoder: no output.");
+        var data = (outputs.Count > 0 ? outputs[0].Data : null) ?? throw new DecoderShapeException("Hailo NMS decoder: no output.");
         var candidates = new List<(double, double, double, double, int, double)>();
         var at = 0;
         for (var cls = 0; cls < labels.Count && at < data.Length; cls++)

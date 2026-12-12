@@ -52,7 +52,7 @@ public sealed class HomeAssistantBridge(IServiceScopeFactory scopeFactory, IHttp
     private volatile bool _active;
     private bool _sessionConnected;
     private CancellationTokenSource _reload = new();
-    private readonly object _reloadLock = new();
+    private readonly Lock _reloadLock = new();
 
     public HomeAssistantStatus Status { get; private set; } = new(HomeAssistantBridgeState.Off, null, null, 0);
 

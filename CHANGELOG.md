@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.224.1] - 2026-12-11
+
+### ⚙️ Changed
+
+- **Code-scanning cleanup.** Resolved analyzer warnings (form-bound defaults, `Lock` fields, static local functions, and a blocking test wait).
+
+### 🛠️ Fixed
+
+- **Cameras shown as not reporting.** Since 0.224.0 the server rejected every camera health report, so the Dashboard showed recording cameras as not reporting and offline, with no bandwidth. Recording and playback were unaffected.
+- **Saving a camera with no name.** Refused with "Enter a name." instead of failing with a general error.
+- **RTSP address in the ONVIF field.** An `rtsp://` address entered as a camera's device service URL is refused,
+  with a pointer to the **RTSP URL** connection type, instead of saving a camera that can never be probed.
+
 ## [0.224.0] - 2026-11-29
 
 ### ➕ Added
@@ -2349,7 +2362,8 @@ Only the 10 most recent versions are kept in this file. Older entries are archiv
 - [v0.21.1 – v0.40.0](changelog-archive/v0.21.1-to-v0.40.0.md) (2026-08-09 – 2026-08-11)
 - [v0.1.0 – v0.21.0](changelog-archive/v0.1.0-to-v0.21.0.md) (2026-08-08 – 2026-08-09)
 
-[Unreleased]: https://github.com/billacuda/LarisVMS/compare/v0.224.0...HEAD
+[Unreleased]: https://github.com/billacuda/LarisVMS/compare/v0.224.1...HEAD
+[0.224.1]: https://github.com/billacuda/LarisVMS/compare/v0.224.0...v0.224.1
 [0.224.0]: https://github.com/billacuda/LarisVMS/compare/v0.223.2...v0.224.0
 [0.223.2]: https://github.com/billacuda/LarisVMS/compare/v0.223.1...v0.223.2
 [0.223.1]: https://github.com/billacuda/LarisVMS/compare/v0.223.0...v0.223.1

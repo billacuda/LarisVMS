@@ -100,8 +100,28 @@ public class CameraService(ApplicationDbContext db, Func<HttpClient> httpClientF
         Streams = c.Streams
     };
 
+    /// <summary>The camera's name, trimmed. A blank one is refused here rather than left to the
+    /// database's NOT NULL, which surfaced as a general error (a form posts an empty field as null).</summary>
+    internal static string RequireName(string? name) =>
+        string.IsNullOrWhiteSpace(name) ? throw new ArgumentException(Loc.T("server.view.nameRequired")) : name.Trim();
+
+    /// <summary>An ONVIF device service address: absolute http or https. An RTSP stream address typed
+    /// here gets its own message pointing at the RTSP URL connection type; saved as-is, the camera
+    /// could never be probed.</summary>
+    internal static Uri ParseDeviceServiceUri(string? value)
+    {
+        if (!Uri.TryCreate(value?.Trim(), UriKind.Absolute, out var uri))
+            throw new ArgumentException(Loc.T("server.camera.deviceServiceUriIsNot"));
+        if (uri.Scheme is "rtsp" or "rtsps")
+            throw new ArgumentException(Loc.T("server.camera.deviceServiceUriIsRtsp"));
+        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+            throw new ArgumentException(Loc.T("server.camera.deviceServiceUriIsNot"));
+        return uri;
+    }
+
     public async Task<Camera> AddAsync(AddCameraRequest request, CancellationToken ct = default)
     {
+        var name = RequireName(request.Name);
         Camera camera;
         if (!string.IsNullOrWhiteSpace(request.MainStreamUri))
         {
@@ -112,7 +132,7 @@ public class CameraService(ApplicationDbContext db, Func<HttpClient> httpClientF
             camera = new Camera
             {
                 Id = Guid.NewGuid(),
-                Name = request.Name,
+                Name = name,
                 Host = main.Uri.Host,
                 DeviceServiceUri = string.Empty,
                 Username = string.IsNullOrWhiteSpace(username) ? null : username,
@@ -126,19 +146,18 @@ public class CameraService(ApplicationDbContext db, Func<HttpClient> httpClientF
         }
         else
         {
-            if (!Uri.TryCreate(request.DeviceServiceUri, UriKind.Absolute, out var deviceUri))
-                throw new ArgumentException(Loc.T("server.camera.deviceServiceUriIsNot"), nameof(request));
+            var deviceUri = ParseDeviceServiceUri(request.DeviceServiceUri);
 
             camera = new Camera
             {
                 Id = Guid.NewGuid(),
-                Name = request.Name,
+                Name = name,
                 Host = deviceUri.Host,
                 // Uri.Port already resolves to the scheme's real default (80 for http, 443 for https)
                 // when the URI has no explicit port — IsDefaultPort ? 80 : ... previously hardcoded 80
                 // even for an https:// URI with no explicit port, mislabeling the stored port.
                 OnvifPort = deviceUri.Port,
-                DeviceServiceUri = request.DeviceServiceUri,
+                DeviceServiceUri = request.DeviceServiceUri.Trim(),
                 Username = string.IsNullOrWhiteSpace(request.Username) ? null : request.Username,
                 Password = string.IsNullOrWhiteSpace(request.Password) ? null : request.Password,
                 IsEnabled = true,
@@ -178,6 +197,7 @@ public class CameraService(ApplicationDbContext db, Func<HttpClient> httpClientF
     {
         var camera = await db.Cameras.FirstOrDefaultAsync(c => c.Id == id, ct)
             ?? throw new InvalidOperationException(Loc.T("server.camera.cameraNotFound"));
+        name = RequireName(name);
 
         if (camera.IsRtspOnly && !string.IsNullOrWhiteSpace(mainStreamUri))
         {
@@ -212,12 +232,11 @@ public class CameraService(ApplicationDbContext db, Func<HttpClient> httpClientF
         // Changing the scheme (http <-> https) is the main reason this exists, but any change to
         // host/port/path is accepted the same way: whatever a re-probe or WS-Discovery would have
         // written on initial add is exactly what's recomputed here, so this can't drift from AddAsync.
-        if (!string.IsNullOrWhiteSpace(deviceServiceUri) && deviceServiceUri != camera.DeviceServiceUri)
+        if (!string.IsNullOrWhiteSpace(deviceServiceUri) && deviceServiceUri.Trim() != camera.DeviceServiceUri)
         {
-            if (!Uri.TryCreate(deviceServiceUri, UriKind.Absolute, out var deviceUri))
-                throw new ArgumentException(Loc.T("server.camera.deviceServiceUriIsNot"), nameof(deviceServiceUri));
+            var deviceUri = ParseDeviceServiceUri(deviceServiceUri);
 
-            camera.DeviceServiceUri = deviceServiceUri;
+            camera.DeviceServiceUri = deviceServiceUri.Trim();
             camera.Host = deviceUri.Host;
             camera.OnvifPort = deviceUri.Port;
             // A changed address (especially a changed scheme) can mean the device's own capability

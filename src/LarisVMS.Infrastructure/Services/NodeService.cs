@@ -898,9 +898,21 @@ public class NodeService(ApplicationDbContext db, ISettingsResolver settings, IL
     {
         var now = DateTime.UtcNow;
         // A node that couldn't reach the server for a while sends many reports per stream at once.
-        foreach (var item in StreamInfoReportItem.Merge(items))
+        var merged = StreamInfoReportItem.Merge(items);
+
+        // A camera added by RTSP URL has no ONVIF probe to say it has audio: what ffmpeg finds on the
+        // stream is what says so. ONVIF cameras keep their probe's answer. Looked up here, not read
+        // through s.Camera inside a setter: a navigation in an ExecuteUpdate setter makes EF Core fail
+        // to translate the other setters, which rejected every health report (0.224.0).
+        var audioCameraIds = merged.Where(i => i.AudioCodec != null).Select(i => i.CameraId).Distinct().ToList();
+        HashSet<Guid> rtspUrlCameras = audioCameraIds.Count == 0 ? [] : (await db.Cameras.AsNoTracking()
+            .Where(c => audioCameraIds.Contains(c.Id) && c.DeviceServiceUri == "")
+            .Select(c => c.Id).ToListAsync(ct)).ToHashSet();
+
+        foreach (var item in merged)
         {
             if (!Enum.TryParse<CameraStreamRole>(item.StreamRole, out var role)) continue;
+            var audioFound = item.AudioCodec != null && rtspUrlCameras.Contains(item.CameraId);
 
             // Scoped to Camera.NodeId == nodeId, not just CameraId: a report from a node the camera
             // has since been reassigned away from is stale by definition and must not overwrite what
@@ -915,9 +927,7 @@ public class NodeService(ApplicationDbContext db, ISettingsResolver settings, IL
                     .SetProperty(s => s.BitrateKbps, s => item.BitrateKbps ?? s.BitrateKbps)
                     .SetProperty(s => s.ReconnectCount, s => item.ReconnectCount ?? s.ReconnectCount)
                     .SetProperty(s => s.AudioCodec, s => item.AudioCodec ?? s.AudioCodec)
-                    // A camera added by RTSP URL has no ONVIF probe to say it has audio: what ffmpeg
-                    // finds on the stream is what says so. ONVIF cameras keep their probe's answer.
-                    .SetProperty(s => s.HasAudio, s => item.AudioCodec != null && s.Camera.DeviceServiceUri == "" ? true : s.HasAudio)
+                    .SetProperty(s => s.HasAudio, s => audioFound || s.HasAudio)
                     .SetProperty(s => s.AudioSampleRateHz, s => item.AudioSampleRateHz ?? s.AudioSampleRateHz)
                     .SetProperty(s => s.IsEngineBuilding, s => item.IsEngineBuilding ?? s.IsEngineBuilding)
                     .SetProperty(s => s.EngineBuildFailed, s => item.EngineBuildFailed ?? s.EngineBuildFailed)

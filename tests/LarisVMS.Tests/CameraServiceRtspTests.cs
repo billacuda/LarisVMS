@@ -184,6 +184,49 @@ public class CameraServiceRtspTests
         Assert.Null(probe.Calls[^1].Password);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task ABlankNameIsRefusedInsteadOfReachingTheDatabase(string? name)
+    {
+        var (db, service, _) = NewService();
+        await Assert.ThrowsAsync<ArgumentException>(() => service.AddAsync(new AddCameraRequest(name!, "", null, null, null,
+            MainStreamUri: "rtsp://10.0.0.20/main")));
+        Assert.Empty(db.Cameras);
+
+        var camera = await service.AddAsync(new AddCameraRequest("Drive", "", null, null, null, MainStreamUri: "rtsp://10.0.0.20/main"));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.UpdateAsync(camera.Id, name!, null, null, null, true, null,
+            mainStreamUri: "rtsp://10.0.0.20/main"));
+        Assert.Equal("Drive", (await db.Cameras.AsNoTracking().FirstAsync(c => c.Id == camera.Id)).Name);
+    }
+
+    [Fact]
+    public async Task TheNameIsTrimmed()
+    {
+        var (_, service, _) = NewService();
+        var camera = await service.AddAsync(new AddCameraRequest("  Drive  ", "", null, null, null, MainStreamUri: "rtsp://10.0.0.21/main"));
+        Assert.Equal("Drive", camera.Name);
+    }
+
+    [Theory]
+    [InlineData("rtsp://10.0.0.22/main")]
+    [InlineData("rtsps://10.0.0.22/main")]
+    [InlineData("ftp://10.0.0.22/onvif/device_service")]
+    [InlineData("not a url")]
+    public async Task AnOnvifCameraNeedsAnHttpDeviceServiceUrl(string deviceServiceUri)
+    {
+        var (db, service, _) = NewService();
+        await Assert.ThrowsAsync<ArgumentException>(() => service.AddAsync(new AddCameraRequest("Drive", deviceServiceUri, null, null, null)));
+        Assert.Empty(db.Cameras);
+    }
+
+    [Theory]
+    [InlineData("http://10.0.0.22/onvif/device_service")]
+    [InlineData("https://10.0.0.22/onvif/device_service")]
+    public void HttpAndHttpsDeviceServiceUrlsAreAccepted(string deviceServiceUri) =>
+        Assert.Equal("10.0.0.22", CameraService.ParseDeviceServiceUri(deviceServiceUri).Host);
+
     [Fact]
     public async Task TestStreamChecksBothStreams()
     {

@@ -4,7 +4,7 @@
 # To update: pull the new image and redeploy.
 services:
   larisvms-proxy:
-    image: ghcr.io/billacuda/larisvms-proxy:latest   # or a version, such as 0.224.0
+    image: ghcr.io/billacuda/larisvms-proxy:latest   # or a version, such as 0.224.1
     container_name: larisvms-proxy
     hostname: larisvms-proxy-1
     network_mode: host

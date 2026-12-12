@@ -173,7 +173,7 @@
             @* People: snapshots in which one of the ticked people was recognized (Faces.View only). *@
             @if (CanSeeFaces && NamedPeople.Count > 0)
             {
-                var selectedPeople = SelectedPeople;
+                var selectedPeople = SelectedPeopleSet();
                 <details class="snapshot-color-filter mt-1" open="@(selectedPeople.Count > 0)">
                     <summary class="small d-flex align-items-center gap-1">
                         <span class="snapshot-tree-caret" aria-hidden="true">▸</span>👤 @L["snapshots.people"]
@@ -329,7 +329,7 @@
     // need Snapshots.ShowFaceNames on.
     private bool CanSeeFaces { get; set; }
     private List<(Guid Id, string Name)> NamedPeople { get; set; } = [];
-    private HashSet<Guid> SelectedPeople => CanSeeFaces ? [.. People ?? []] : [];
+    private HashSet<Guid> SelectedPeopleSet() => CanSeeFaces ? [.. People ?? []] : [];
     private Dictionary<long, List<(Guid PersonId, string Name)?>> FaceNames { get; set; } = [];
 
     private double? MinSpeed => MinSpeedParam is > 0 and < 1000 ? MinSpeedParam : null;
@@ -401,7 +401,7 @@
         var excludedLabelsQuery = ExcludedLabels is null ? "" : string.Concat(ExcludedLabels.Select(l => "&excludedLabels=" + Uri.EscapeDataString(l)));
         var colorQuery = string.Concat(ColorGroups.SelectMany(g => g.Selected.Select(c => $"&{g.Group}={c}")))
             + (MinSpeed is { } ms ? $"&minSpeed={ms.ToString(System.Globalization.CultureInfo.InvariantCulture)}" : "")
-            + string.Concat(SelectedPeople.Select(p => $"&people={p}"));
+            + string.Concat(SelectedPeopleSet().Select(p => $"&people={p}"));
         // Absolute path, not a bare "?query" — App.razor's <base href="/"> makes the browser resolve a
         // relative query-only href against "/" (the Dashboard route), not the current page, so a bare
         // "?mode=..." pagination link silently sent every click to "/" instead of staying on /Snapshots.
@@ -473,7 +473,7 @@
         Results = await TimelineService.GetSnapshotsAsync(cameraIds, fromUtc, toUtc, PageNumber < 1 ? 1 : PageNumber, PageSize, Kinds, ExcludedLabels,
             objectFilter: new SnapshotObjectFilter(KnownColors(Colors), KnownColors(Shirts), KnownColors(Pants),
                 MinSpeed is { } minSpeed ? SpeedUnits.ToKph(minSpeed, SpeedUnit) : null,
-                SelectedPeople.Count > 0 ? [.. SelectedPeople] : null));
+                SelectedPeopleSet() is { Count: > 0 } selected ? [.. selected] : null));
         if (CanSeeFaces && await Settings.GetAsync(FaceSettings.SnapshotNamesKey, false))
             FaceNames = await FaceService.NamesForSpansAsync([.. Results.Items.Where(i => i.IsAiDetection).Select(i => i.Id)]);
     }

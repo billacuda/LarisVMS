@@ -3366,7 +3366,7 @@ app.MapGet("/talk-audio/{cameraId:guid}/{recordingId:long}", async (HttpContext 
 // than referenced, since LarisVMS.Web has no project reference to LarisVMS.Media (it never runs
 // ffmpeg itself, only proxies to a node that does) and taking one on just for this constant isn't
 // worth the coupling.
-async Task<IResult> ProxyThumbnailAsync(Guid cameraId, ThumbnailInfo? thumb, IHttpClientFactory httpFactory, CancellationToken ct, HttpContext httpContext, bool longLivedCache, int maxDimension = 150, int quality = 8)
+static async Task<IResult> ProxyThumbnailAsync(Guid cameraId, ThumbnailInfo? thumb, IHttpClientFactory httpFactory, CancellationToken ct, HttpContext httpContext, bool longLivedCache, int maxDimension = 150, int quality = 8)
 {
     if (thumb is null) return Results.NotFound();
     if (thumb.NodeIp is null || thumb.NodeLivePort is null || thumb.NodeMediaSigningKey is null)
@@ -4258,7 +4258,7 @@ static void InsertAfterAppSettings(ConfigurationManager configuration, string pa
     sources.Insert(lastAppSettings + 1, source);
 }
 
-void EnsureWritableDirectory(string path)
+static void EnsureWritableDirectory(string path)
 {
     try
     {

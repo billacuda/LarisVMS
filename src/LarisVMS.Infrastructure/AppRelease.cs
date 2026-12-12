@@ -13,9 +13,9 @@ namespace LarisVMS.Infrastructure;
 /// </summary>
 public static class AppRelease
 {
-    public const string Version = "0.224.0";
+    public const string Version = "0.224.1";
 
-    public const string Notes = "Added: face detection and recognition, a People page to name and manage the people seen, face alerts, names on snapshots and live video, activity by person, and object detection on an Intel NPU, Google Coral Edge TPU, or Hailo-8 module. Fixed: \"Object\" listed twice in the snapshot widget, and MSI upgrades asking again for the registration key and certificate password.";
+    public const string Notes = "Fixed: cameras shown as not reporting on the Dashboard (the server rejected their health reports since 0.224.0), saving a camera with no name, and an RTSP address accepted as an ONVIF device service URL.";
 
     /// <summary>Adds this release's AppVersions row unless it's already there. Idempotent.</summary>
     public static async Task EnsureRecordedAsync(ApplicationDbContext db, CancellationToken ct = default)

@@ -150,7 +150,7 @@ public sealed class FaceEmbedderEngine : IDisposable
         {
             var input = new DenseTensor<float>(tensor, [1, 3, FaceAlignment.Size, FaceAlignment.Size]);
             using var outputs = _session.Run([NamedOnnxValue.CreateFromTensor(_inputName, input)]);
-            var embedding = outputs.First().AsTensor<float>().ToArray();
+            var embedding = outputs[0].AsTensor<float>().ToArray();
             double sumSq = 0;
             foreach (var v in embedding) sumSq += (double)v * v;
             FaceGallery.Normalize(embedding);

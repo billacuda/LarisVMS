@@ -12,7 +12,7 @@ namespace LarisVMS.Onvif.Clients;
 /// </summary>
 public class OnvifEventsClient(OnvifSoapClient soap)
 {
-    private const string EventsNs = "http://www.onvif.org/ver10/events/wsdl";
+    private const string EventsNs = "http://www.onvif.org/ver10/events/wsdl"; // DevSkim: ignore DS137138 (XML namespace, an identifier, never fetched)
     // WS-BaseNotification identifiers (a SOAP action and an XML namespace), never fetched.
     private const string UnsubscribeAction = "http://docs.oasis-open.org/wsn/bw-2/SubscriptionManager/UnsubscribeRequest"; // DevSkim: ignore DS137138 (WS-Addressing action URI, an identifier, never fetched)
     private const string WsnBaseNs = "http://docs.oasis-open.org/wsn/b-2"; // DevSkim: ignore DS137138 (XML namespace, an identifier, never fetched)

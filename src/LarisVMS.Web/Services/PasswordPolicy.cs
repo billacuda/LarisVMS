@@ -64,7 +64,7 @@ public sealed class CommonPasswordValidator : IPasswordValidator<ApplicationUser
         "autumn2025!!", "winter2025!!", "spring2026!!", "summer2026!!", "autumn2026!!",
     };
 
-    private static readonly object Gate = new();
+    private static readonly Lock Gate = new();
     private static HashSet<string> _extra = new(StringComparer.OrdinalIgnoreCase);
     private static DateTime _extraStamp = DateTime.MinValue;
 
