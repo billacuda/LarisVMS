@@ -40,6 +40,11 @@ jobs:
         with:
           global-json-file: global.json
 
+      - name: Install ffmpeg
+        # For RtspRecordingIntegrationTests, which records a test RTSP stream with the node's own
+        # ffmpeg arguments. Without ffmpeg it passes without running.
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Test
         # The full suite: fine on a runner (the local rule against it is about VS Code's memory).
         # A test stuck for 5 minutes is killed and named in the log, instead of using up the job.

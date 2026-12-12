@@ -14,7 +14,9 @@ public sealed record AlertRuleInput(
     string Name, bool IsEnabled, AlertConditionType ConditionType, Guid? CameraId, Guid? NodeId,
     int ThresholdPercent, int CooldownMinutes,
     string? CategoryFilter, string? LabelFilter, string? ColorFilter, Guid? ZoneId, double SpeedThreshold,
-    IReadOnlyCollection<DayOfWeek> ScheduleDays, TimeOnly? ScheduleStart, TimeOnly? ScheduleEnd, string? TimeZoneId);
+    IReadOnlyCollection<DayOfWeek> ScheduleDays, TimeOnly? ScheduleStart, TimeOnly? ScheduleEnd, string? TimeZoneId,
+    /// <summary>FaceRecognized only: the people it fires for; empty = anyone named.</summary>
+    IReadOnlyCollection<Guid>? PersonIds = null);
 
 /// <summary>Validation and field mapping shared by both rule editors, so a personal notification
 /// and an admin's alert rule follow exactly the same rules.</summary>
@@ -22,8 +24,11 @@ public static class AlertRuleEditing
 {
     public static bool IsDetection(AlertConditionType t) => t is AlertConditionType.ObjectDetected or AlertConditionType.SpeedOver;
 
-    /// <summary>Evaluated as events arrive (detections and motion): these take a zone and a schedule.</summary>
-    public static bool IsEventDriven(AlertConditionType t) => IsDetection(t) || t == AlertConditionType.MotionDetected;
+    /// <summary>Face alerts: an unknown person, or a named one.</summary>
+    public static bool IsFace(AlertConditionType t) => t is AlertConditionType.FaceUnknown or AlertConditionType.FaceRecognized;
+
+    /// <summary>Evaluated as events arrive (detections, motion, faces): these take a zone and a schedule.</summary>
+    public static bool IsEventDriven(AlertConditionType t) => IsDetection(t) || IsFace(t) || t == AlertConditionType.MotionDetected;
 
     public static bool IsEvidenceLock(AlertConditionType t) => t is AlertConditionType.EvidenceLockExpiringSoon or AlertConditionType.EvidenceLockRemoved;
 
@@ -89,6 +94,24 @@ public static class AlertRuleEditing
         rule.TimeZoneId = eventDriven && DetectionAlertMatcher.ResolveTimeZone(i.TimeZoneId) is not null ? i.TimeZoneId : null;
         rule.LastModifiedAt = DateTime.UtcNow;
         rule.LastModifiedBy = modifiedBy;
+    }
+
+    /// <summary>A "known person" rule's people: replaced with the ones chosen (that still exist, after
+    /// any merge). Every other type keeps none. Call after <see cref="ApplyAsync"/>, before saving.</summary>
+    public static async Task ApplyPeopleAsync(ApplicationDbContext db, AlertRule rule, AlertRuleInput i, CancellationToken ct)
+    {
+        if (db.Entry(rule).State != EntityState.Added) await db.Entry(rule).Collection(r => r.People).LoadAsync(ct);
+        var wanted = new HashSet<Guid>();
+        if (i.ConditionType == AlertConditionType.FaceRecognized && i.PersonIds is { Count: > 0 } ids)
+        {
+            var redirects = await db.PersonMergeRedirects.AsNoTracking().Where(r => ids.Contains(r.OldPersonId))
+                .ToDictionaryAsync(r => r.OldPersonId, r => r.NewPersonId, ct);
+            var resolved = ids.Select(id => redirects.GetValueOrDefault(id, id)).Distinct().ToList();
+            wanted = (await db.People.AsNoTracking().Where(p => resolved.Contains(p.Id)).Select(p => p.Id).ToListAsync(ct)).ToHashSet();
+        }
+        rule.People.RemoveAll(p => !wanted.Contains(p.PersonId));
+        foreach (var id in wanted.Where(id => rule.People.All(p => p.PersonId != id)))
+            rule.People.Add(new AlertRulePerson { AlertRuleId = rule.Id, PersonId = id });
     }
 
     public static List<DayOfWeek> DaysOf(DayOfWeekFlags? days)

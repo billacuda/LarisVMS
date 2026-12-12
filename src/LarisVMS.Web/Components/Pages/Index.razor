@@ -417,12 +417,20 @@ else
     private async Task<List<object>> DetectionKindOptionsAsync()
     {
         var options = new List<object>();
-        foreach (var kind in DetectionDisplay.AllKinds)
-            options.Add(new { token = kind.ToString(), label = DetectionDisplay.LocalizedLabel(kind), emoji = DetectionDisplay.Emoji(kind), byDefault = true });
         var kindNames = DetectionDisplay.AllKinds.Select(k => k.ToString()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var categoryNames = (await TimelineService.GetDetectedObjectCategoriesAsync())
-            .Select(category => category.Name)
-            .Where(name => !kindNames.Contains(name));
+        var categories = (await TimelineService.GetDetectedObjectCategoriesAsync()).Select(category => category.Name).ToList();
+        foreach (var kind in DetectionDisplay.AllKinds)
+        {
+            // An AI category shown under the same name as a camera kind (the AI pipeline's "Object" and
+            // the camera's Other, labelled "Object") is one checkbox covering both tokens, not two
+            // identical "Object" rows. The picker splits a comma-joined token back into its parts.
+            var sameName = categories.Where(c => !kindNames.Contains(c)
+                && string.Equals(c, DetectionDisplay.Label(kind), StringComparison.OrdinalIgnoreCase)).ToList();
+            var token = string.Join(',', [kind.ToString(), .. sameName]);
+            options.Add(new { token, label = DetectionDisplay.LocalizedLabel(kind), emoji = DetectionDisplay.Emoji(kind), byDefault = true });
+            kindNames.UnionWith(sameName);
+        }
+        var categoryNames = categories.Where(name => !kindNames.Contains(name));
         foreach (var name in categoryNames)
             options.Add(new { token = name, label = name, emoji = CocoCategoryMap.Emoji(name), byDefault = true });
         options.Add(new { token = LarisVMS.Infrastructure.Services.TimelineService.CustomTagKindToken, label = L["dashboard.kindCustomTags"].Value, emoji = "🏷️", byDefault = true });

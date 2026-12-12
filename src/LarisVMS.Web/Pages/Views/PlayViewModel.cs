@@ -32,6 +32,9 @@ public sealed class PlayViewModel
     /// <summary>LiveView.PathDissolveSeconds: how long that path then takes to dissolve.</summary>
     public int PathDissolveSeconds { get; set; } = PathDissolve.Default;
 
+    /// <summary>Faces.View: the Names toggle is offered (the overlay relay sends names only then).</summary>
+    public bool CanSeeFaces { get; set; }
+
     /// <summary>Set only for the single-camera picker — non-null tells the client to render one ad
     /// hoc tile for this camera instead of parsing LayoutJson.</summary>
     public Guid? SingleCameraId { get; set; }

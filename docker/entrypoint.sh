@@ -58,9 +58,12 @@ case "$KIND" in
 esac
 
 # A GPU passed in with "devices: /dev/dri" (Intel OpenVINO, VAAPI) or NVIDIA's runtime is owned by a
-# group whose number comes from the host: give the service account that group too.
+# group whose number comes from the host: give the service account that group too. Same for the AI
+# accelerator modules: a Coral PCIe (/dev/apex_N), a Coral USB (the whole /dev/bus/usb is passed,
+# since the stick re-enumerates under a new device number once its firmware loads; every node there
+# shares one group), a Hailo (/dev/hailoN) and an Intel NPU (/dev/accel/accelN).
 groups=$(id -G larisvms | tr ' ' ',')
-for dev in /dev/dri/renderD* /dev/dri/card* /dev/nvidia0; do
+for dev in /dev/dri/renderD* /dev/dri/card* /dev/nvidia0 /dev/apex_* /dev/hailo* /dev/accel/accel* /dev/bus/usb/*/*; do
     if [ -e "$dev" ]; then
         gid=$(stat -c %g "$dev")
         case ",$groups," in *",$gid,"*) ;; *) groups="$groups,$gid" ;; esac

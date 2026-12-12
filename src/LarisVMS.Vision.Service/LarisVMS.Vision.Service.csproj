@@ -73,12 +73,12 @@
     <ItemGroup Condition="'$(_OnnxIsWindows)' != 'true'">
       <OnnxCudaFile Include="$(PkgMicrosoft_ML_OnnxRuntime_Gpu_Linux)\runtimes\$(_OnnxRid)\native\*.so*" />
     </ItemGroup>
-    <!-- The NPU device plugin and its compiler (~110 MB on Windows) are left out until NPU inference
-         is offered in the node settings; OpenVINO then simply reports no NPU device. Drop the
-         Exclude to ship them. -->
+    <!-- The NPU device plugin and its compiler (~110 MB on Windows) ship with the rest of the OpenVINO
+         plugin now that the Intel NPU is offered in the node settings (AiAccelerator.IntelNpu, which
+         runs OpenVINO with device "NPU"). To keep that size off nodes without an NPU, they could later
+         be split out to an on-demand download the way the CUDA provider is (CudaProviderProvisioner). -->
     <ItemGroup>
-      <OnnxOpenVinoFile Include="$(PkgIntel_ML_OnnxRuntime_EP_OpenVINO)\runtimes\$(_OnnxRid)\native\*"
-                        Exclude="$(PkgIntel_ML_OnnxRuntime_EP_OpenVINO)\runtimes\$(_OnnxRid)\native\*openvino_intel_npu_*" />
+      <OnnxOpenVinoFile Include="$(PkgIntel_ML_OnnxRuntime_EP_OpenVINO)\runtimes\$(_OnnxRid)\native\*" />
     </ItemGroup>
     <Error Condition="'@(OnnxCudaFile)' == ''"
            Text="StageOnnxBackends found no CUDA native files for $(_OnnxRid) — check Microsoft.ML.OnnxRuntime.Gpu.Windows / .Gpu.Linux restored and the GeneratePathProperty name." />

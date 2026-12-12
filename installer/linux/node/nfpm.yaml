@@ -36,6 +36,8 @@ overrides:
     suggests:
       - va-driver-all
       - intel-opencl-icd
+      # Google Coral Edge TPU (AiAccelerator.EdgeTpu); the node package ships the TFLite C library.
+      - libedgetpu1-std
   rpm:
     depends:
       - glibc
@@ -58,6 +60,11 @@ contents:
       mode: 0644
   - src: ${LARISVMS_LINUX}/node/larisvms-node-update.service
     dst: /usr/lib/systemd/system/larisvms-node-update.service
+    file_info:
+      mode: 0644
+  # Google Coral USB Accelerator access for the larisvms user (both of its USB IDs).
+  - src: ${LARISVMS_LINUX}/node/99-larisvms-coral.rules
+    dst: /usr/lib/udev/rules.d/99-larisvms-coral.rules
     file_info:
       mode: 0644
   - src: ${LARISVMS_LINUX}/node/node.env

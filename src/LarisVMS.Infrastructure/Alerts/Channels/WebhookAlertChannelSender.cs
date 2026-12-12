@@ -46,7 +46,7 @@ public class WebhookAlertChannelSender : IAlertChannelSender
             details?.NodeId, details?.NodeName,
             details?.Category, details?.Label, details?.SpanId, details?.StartedUtc,
             details?.SpeedKph is { } kph ? Math.Round(kph, 1) : null,
-            details?.SnapshotPath), PayloadJson);
+            details?.SnapshotPath, details?.PersonId, details?.PersonName), PayloadJson);
 
     private sealed record Payload(
         [property: JsonPropertyName("rule")] string Rule,
@@ -62,5 +62,7 @@ public class WebhookAlertChannelSender : IAlertChannelSender
         [property: JsonPropertyName("spanId")] long? SpanId,
         [property: JsonPropertyName("startedUtc")] DateTime? StartedUtc,
         [property: JsonPropertyName("speedKph")] double? SpeedKph,
-        [property: JsonPropertyName("snapshotPath")] string? SnapshotPath);
+        [property: JsonPropertyName("snapshotPath")] string? SnapshotPath,
+        [property: JsonPropertyName("personId")] Guid? PersonId,
+        [property: JsonPropertyName("personName")] string? PersonName);
 }

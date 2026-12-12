@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
+using System.Net.Sockets;
 using System.Text.RegularExpressions;
 using LarisVMS.Core.Enums;
 using LarisVMS.Media;
@@ -12,6 +13,12 @@ namespace LarisVMS.Vision.Capture;
 /// Supervises one ffmpeg process reading a camera's Sub stream as raw BGRA frames for AI object
 /// detection, publishing each into a <see cref="LatestFrameSlot"/> for the inference stage to pick
 /// up whenever it's ready.
+///
+/// With <see cref="VisionSessionOptions.Side"/> set (a camera with faces on), the same ffmpeg also
+/// splits full-resolution BGRA frames off its decode for the face worker, written to a
+/// <see cref="FrameSideChannel"/> and published into the side's own slot, so the stream is decoded
+/// once rather than by two ffmpegs. If that output can't run on this system it's given up
+/// (<see cref="SideOutputUnavailable"/>) and detection carries on alone.
 ///
 /// Deliberately a second, independent RTSP session against Sub — not a tap of the live-view
 /// WebSocket, not a third leg on RecordingSession's Main-stream tee. This mirrors
@@ -69,6 +76,36 @@ public sealed partial class VisionSession(VisionSessionOptions options, LatestFr
         ? checked(options.Width * options.Height * 3 / 2)
         : checked(options.Width * options.Height * 4);
 
+    /// <summary>showinfo instance names when there are two outputs (see FrameArrivalStamps).</summary>
+    internal const string DetectionStampName = "det";
+    internal const string SideStampName = "face";
+
+    /// <summary>How long ffmpeg gets to connect to the face frame output. ffmpeg opens its outputs
+    /// after the camera's stream, so this covers connecting to the camera as well.</summary>
+    private static readonly TimeSpan SideConnectTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>Attempts in a row that reached the camera but got no face frames before the face
+    /// output is given up on (an ffmpeg without the unix protocol, a filter the build can't run).</summary>
+    private const int SideFailuresBeforeFallback = 2;
+
+    private volatile bool _sideDisabled;
+    private int _sideFailures;
+    private volatile bool _bannerSeenThisAttempt;
+    private long _sideFramesThisAttempt;
+    private long _sideFramesTotal;
+    private DateTime _sideLastFrameAt;
+
+    /// <summary>Raised once when the face frame output (<see cref="VisionSessionOptions.Side"/>) is
+    /// given up on; from then on this session reads detection frames only, as with no side output,
+    /// and the face worker should open its own stream instead.</summary>
+    public event Action? SideOutputUnavailable;
+
+    /// <summary>Whether face frames come from this session right now.</summary>
+    public bool SideOutputActive => options.Side is not null && !_sideDisabled;
+
+    /// <summary>Face frames read since the last call.</summary>
+    public long TakeSideFrameCount() => Interlocked.Exchange(ref _sideFramesTotal, 0);
+
     public async Task RunAsync(CancellationToken ct)
     {
         var consecutiveFailures = 0;
@@ -77,31 +114,67 @@ public sealed partial class VisionSession(VisionSessionOptions options, LatestFr
         {
             State = StreamRecordingState.Connecting;
             Process? process = null;
+            FrameSideChannel? channel = null;
             using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
 
             try
             {
-                process = StartFfmpeg();
-                var stamps = new FrameArrivalStamps();
-                var stderrTask = DrainStderrAsync(process, stamps, ct);
+                var side = _sideDisabled ? null : options.Side;
+                if (side is not null)
+                {
+                    try
+                    {
+                        channel = FrameSideChannel.Create(side.Width * side.Height * 4);
+                    }
+                    catch (Exception ex) when (ex is IOException or SocketException or UnauthorizedAccessException or PlatformNotSupportedException)
+                    {
+                        logger.LogWarning(ex, "Couldn't open the face frame output; faces open their own stream instead.");
+                        side = null;
+                        _sideDisabled = true;
+                        try { SideOutputUnavailable?.Invoke(); }
+                        catch (Exception handlerEx) { logger.LogWarning(handlerEx, "SideOutputUnavailable handler threw."); }
+                    }
+                }
+                _bannerSeenThisAttempt = false;
+                Interlocked.Exchange(ref _sideFramesThisAttempt, 0);
+
+                process = StartFfmpeg(channel?.Url);
+                var stamps = new FrameArrivalStamps(channel is null ? null : DetectionStampName);
+                var sideStamps = channel is null ? null : new FrameArrivalStamps(SideStampName);
+                var stderrTask = DrainStderrAsync(process, stamps, sideStamps, ct);
 
                 LastFrameAt = DateTime.UtcNow; // grace period before the first frame lands
+                _sideLastFrameAt = LastFrameAt.Value;
                 var readTask = ReadFramesAsync(process, stamps, attemptCts.Token);
-                var watchdogTask = WatchdogAsync(process, attemptCts.Token);
+                var watchdogTask = WatchdogAsync(process, channel is not null, attemptCts.Token);
+                var sideTask = channel is not null && side is not null
+                    ? ReadSideFramesAsync(channel, side, sideStamps!, attemptCts.Token)
+                    : null;
 
-                await Task.WhenAny(readTask, watchdogTask);
+                await (sideTask is null ? Task.WhenAny(readTask, watchdogTask) : Task.WhenAny(readTask, watchdogTask, sideTask));
                 // Ends the watchdog, and the reader if it's an abandoned process's.
                 await attemptCts.CancelAsync();
                 if (!process.HasExited) TryKill(process);
 
-                var exited = await ProcessExit.WaitAsync(process, Task.WhenAll(stderrTask, readTask), logger);
+                var readers = sideTask is null ? Task.WhenAll(stderrTask, readTask) : Task.WhenAll(stderrTask, readTask, sideTask);
+                var exited = await ProcessExit.WaitAsync(process, readers, logger);
                 if (exited)
                 {
                     await stderrTask;
                     try { await readTask; } catch (OperationCanceledException) { }
+                    if (sideTask is not null)
+                    {
+                        try { await sideTask; }
+                        catch (OperationCanceledException) { }
+                        catch (Exception ex) when (!ct.IsCancellationRequested)
+                        {
+                            logger.LogWarning("Face frames from the shared decode failed: {Reason}", ex.Message);
+                        }
+                    }
                 }
 
                 if (ct.IsCancellationRequested) break;
+                if (channel is not null) NoteSideOutcome();
 
                 // Frames arrived, so the camera works: the next retry starts from a short wait again.
                 if (State == StreamRecordingState.Recording) consecutiveFailures = 0;
@@ -118,6 +191,7 @@ public sealed partial class VisionSession(VisionSessionOptions options, LatestFr
             finally
             {
                 process?.Dispose();
+                if (channel is not null) await channel.DisposeAsync();
             }
 
             if (ct.IsCancellationRequested) break;
@@ -132,8 +206,9 @@ public sealed partial class VisionSession(VisionSessionOptions options, LatestFr
         State = StreamRecordingState.Idle;
     }
 
-    private async Task WatchdogAsync(Process process, CancellationToken ct)
+    private async Task WatchdogAsync(Process process, bool hasSide, CancellationToken ct)
     {
+        var sideStallLogged = false;
         while (!process.HasExited && !ct.IsCancellationRequested)
         {
             try { await Task.Delay(TimeSpan.FromSeconds(options.PollIntervalSeconds), ct); }
@@ -145,6 +220,71 @@ public sealed partial class VisionSession(VisionSessionOptions options, LatestFr
                 logger.LogWarning("Vision substream stalled ({StaleFor}s since last frame) — restarting ffmpeg.", (int)staleFor.TotalSeconds);
                 return;
             }
+
+            // Faces matter less than detection: face frames stopping while detection frames still
+            // come is logged, not restarted for.
+            if (hasSide && !sideStallLogged
+                && (DateTime.UtcNow - _sideLastFrameAt).TotalSeconds > options.StalledThresholdSeconds)
+            {
+                sideStallLogged = true;
+                logger.LogWarning("Face frames stopped while detection frames still arrive ({StaleFor}s since the last one).",
+                    (int)(DateTime.UtcNow - _sideLastFrameAt).TotalSeconds);
+            }
+        }
+    }
+
+    /// <summary>After an attempt with a face output: an attempt that reached the camera (its video
+    /// stream line was read) but got no face frames counts against the face output, and enough of
+    /// those in a row give it up for this session's life.</summary>
+    private void NoteSideOutcome()
+    {
+        if (Interlocked.Read(ref _sideFramesThisAttempt) > 0)
+        {
+            _sideFailures = 0;
+            return;
+        }
+        if (!_bannerSeenThisAttempt) return; // the camera itself wasn't reached: not the face output's fault
+        if (++_sideFailures < SideFailuresBeforeFallback) return;
+
+        _sideDisabled = true;
+        logger.LogWarning("Face frames can't be split off the detection decode on this system (no face frames in {Attempts} attempts that reached the camera). " +
+            "Detection continues on its own, and faces open their own stream as before.", SideFailuresBeforeFallback);
+        try { SideOutputUnavailable?.Invoke(); }
+        catch (Exception ex) { logger.LogWarning(ex, "SideOutputUnavailable handler threw."); }
+    }
+
+    /// <summary>Reads the face output: fixed-size BGRA frames, each stamped from its own showinfo
+    /// lines and published into the side slot. Only a copy per frame, so ffmpeg (and with it the
+    /// detection frames) never waits on face processing.</summary>
+    private async Task ReadSideFramesAsync(FrameSideChannel channel, SideOutputOptions side, FrameArrivalStamps stamps, CancellationToken ct)
+    {
+        var stream = await channel.AcceptAsync(SideConnectTimeout, ct);
+        var frameSize = checked(side.Width * side.Height * 4);
+        var buffer = ArrayPool<byte>.Shared.Rent(frameSize);
+        long frameIndex = 0;
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                if (!await ReadExactAsync(stream, buffer, frameSize, ct)) return;
+
+                var readAt = DateTime.UtcNow;
+                _sideLastFrameAt = readAt;
+                Interlocked.Increment(ref _sideFramesThisAttempt);
+                Interlocked.Increment(ref _sideFramesTotal);
+
+                var capturedAt = readAt;
+                if (await stamps.TakeAsync(frameIndex++, ArrivalStampWait, ct) is { } arrivedAt
+                    && readAt - arrivedAt is var delay && delay <= MaxPlausibleDecodeDelay)
+                {
+                    capturedAt = delay < TimeSpan.Zero ? readAt : arrivedAt;
+                }
+                side.Slot.Publish(capturedAt, dst => Array.Copy(buffer, dst, frameSize));
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 
@@ -247,7 +387,7 @@ public sealed partial class VisionSession(VisionSessionOptions options, LatestFr
         return true;
     }
 
-    private Process StartFfmpeg()
+    private Process StartFfmpeg(string? sideUrl)
     {
         var psi = new ProcessStartInfo
         {
@@ -259,10 +399,14 @@ public sealed partial class VisionSession(VisionSessionOptions options, LatestFr
             CreateNoWindow = true
         };
 
-        foreach (var a in BuildFfmpegArgs(options)) psi.ArgumentList.Add(a);
+        foreach (var a in BuildFfmpegArgs(options, sideUrl)) psi.ArgumentList.Add(a);
 
-        logger.LogInformation("Starting vision ffmpeg for {RtspUri} at {Width}x{Height} (hwaccel: {Hwaccel}).",
-            CredentialScrubber.Scrub(options.RtspUri), options.Width, options.Height, options.HardwareAcceleration ?? "none");
+        if (sideUrl is not null && options.Side is { } side)
+            logger.LogInformation("Starting vision ffmpeg for {RtspUri} at {Width}x{Height}, plus face frames at {FaceWidth}x{FaceHeight} from the same decode (hwaccel: {Hwaccel}).",
+                CredentialScrubber.Scrub(options.RtspUri), options.Width, options.Height, side.Width, side.Height, options.HardwareAcceleration ?? "none");
+        else
+            logger.LogInformation("Starting vision ffmpeg for {RtspUri} at {Width}x{Height} (hwaccel: {Hwaccel}).",
+                CredentialScrubber.Scrub(options.RtspUri), options.Width, options.Height, options.HardwareAcceleration ?? "none");
 
         var process = Process.Start(psi) ?? throw new InvalidOperationException("Process.Start returned null.");
         return process;
@@ -291,11 +435,17 @@ public sealed partial class VisionSession(VisionSessionOptions options, LatestFr
     /// unverified pairing that bit privacy-mask burn-in (hwaccel decode + a CPU-only filter broke
     /// outright, v0.112.0). Padding is a fixed, small border write, not a per-pixel resize, so
     /// paying it on the CPU costs far less than the risk of an unverified GPU pairing.</summary>
-    internal static IReadOnlyList<string> BuildFfmpegArgs(VisionSessionOptions options)
+    internal static IReadOnlyList<string> BuildFfmpegArgs(VisionSessionOptions options, string? sideUrl = null)
     {
         var useGpuScale = string.Equals(options.HardwareAcceleration, "cuda", StringComparison.OrdinalIgnoreCase);
 
         var args = new List<string> { "-nostdin", "-rtsp_transport", "tcp", "-timeout", "5000000" };
+
+        // The face pipe already exists by the time ffmpeg opens it (this process created it), and
+        // ffmpeg treats an existing output as a file it mustn't overwrite: with -nostdin it can't
+        // ask, so it prints "already exists. Exiting." and never starts. -y lets it open the pipe.
+        if (sideUrl is not null)
+            args.Insert(1, "-y");
 
         // Low-latency decode. Each frame is stamped "captured" when it comes out of this pipe
         // (ReadLoop), and the live-view box overlay positions detections on the video timeline by
@@ -342,25 +492,39 @@ public sealed partial class VisionSession(VisionSessionOptions options, LatestFr
         // left the pipe a median 79 ms late, which (frames being stamped on arrival here) drew every
         // live-view box that much behind its object. This keeps the first frame of each 1/FpsCap s
         // slot the moment it arrives: 0 ms added, same average rate.
-        var fpsFilter = options.FpsCap > 0
-            ? string.Create(CultureInfo.InvariantCulture,
-                $",select='isnan(prev_selected_t)+gte(floor(t*{options.FpsCap}),floor(prev_selected_t*{options.FpsCap})+1)'")
-            : "";
+        var fpsFilter = options.FpsCap > 0 ? "," + SelectFilter(options.FpsCap) : "";
+
+        // A second output only once there's somewhere for it to go (FrameSideChannel.Url).
+        var side = sideUrl is null ? null : options.Side;
 
         // showinfo last, so it prints exactly one line per frame written to stdout (see
         // FrameArrivalStamps). Plain showinfo, not checksum=0: that option is missing from older
-        // ffmpeg builds, and an unknown option would stop vision starting at all.
-        const string stampFilter = ",showinfo";
+        // ffmpeg builds, and an unknown option would stop vision starting at all. Named per output
+        // when there are two, so each output's lines can be told apart.
+        var stampFilter = side is null ? ",showinfo" : $",showinfo@{DetectionStampName}";
 
-        if (useGpuScale)
+        var detectionChain = useGpuScale
+            ? string.Create(CultureInfo.InvariantCulture,
+                $"scale_cuda=w={scaleWidth}:h={scaleHeight}:format=nv12,hwdownload,format=nv12{padFilter}{fpsFilter}{stampFilter}")
+            : string.Create(CultureInfo.InvariantCulture,
+                $"scale={scaleWidth}:{scaleHeight}{padFilter}{fpsFilter}{stampFilter}");
+
+        if (side is null)
         {
-            args.Add("-vf"); args.Add(string.Create(CultureInfo.InvariantCulture,
-                $"scale_cuda=w={scaleWidth}:h={scaleHeight}:format=nv12,hwdownload,format=nv12{padFilter}{fpsFilter}{stampFilter}"));
+            args.Add("-vf"); args.Add(detectionChain);
         }
         else
         {
-            args.Add("-vf"); args.Add(string.Create(CultureInfo.InvariantCulture,
-                $"scale={scaleWidth}:{scaleHeight}{padFilter}{fpsFilter}{stampFilter}"));
+            // One decode, two outputs: the detection chain exactly as above, and full-resolution
+            // frames for faces. The face branch selects first, so only the frames it keeps (a few a
+            // second) are scaled and, on CUDA, downloaded from the GPU.
+            var sideSelect = side.FpsCap > 0 ? SelectFilter(side.FpsCap) + "," : "";
+            var sideScale = useGpuScale
+                ? string.Create(CultureInfo.InvariantCulture, $"scale_cuda=w={side.Width}:h={side.Height}:format=nv12,hwdownload,format=nv12")
+                : string.Create(CultureInfo.InvariantCulture, $"scale={side.Width}:{side.Height}");
+            args.Add("-filter_complex");
+            args.Add($"[0:v]split=2[det][face];[det]{detectionChain}[detout];[face]{sideSelect}{sideScale},showinfo@{SideStampName}[faceout]");
+            args.Add("-map"); args.Add("[detout]");
         }
 
         // Emit each decoded frame exactly once. Without this, ffmpeg converts the output to a
@@ -381,10 +545,25 @@ public sealed partial class VisionSession(VisionSessionOptions options, LatestFr
         args.Add("-f"); args.Add("rawvideo");
         args.Add("-");
 
+        if (side is not null)
+        {
+            // Face frames: always BGRA (what the face worker crops), to the side channel.
+            args.Add("-map"); args.Add("[faceout]");
+            args.Add("-fps_mode"); args.Add("passthrough");
+            args.Add("-pix_fmt"); args.Add("bgra");
+            args.Add("-f"); args.Add("rawvideo");
+            args.Add(sideUrl!);
+        }
+
         return args;
     }
 
-    private async Task DrainStderrAsync(Process process, FrameArrivalStamps stamps, CancellationToken ct)
+    /// <summary>Keeps the first frame of each 1/<paramref name="fps"/> s slot, the moment it arrives
+    /// (see the frame-rate cap comment in <see cref="BuildFfmpegArgs"/>).</summary>
+    private static string SelectFilter(int fps) => string.Create(CultureInfo.InvariantCulture,
+        $"select='isnan(prev_selected_t)+gte(floor(t*{fps}),floor(prev_selected_t*{fps})+1)'");
+
+    private async Task DrainStderrAsync(Process process, FrameArrivalStamps stamps, FrameArrivalStamps? sideStamps, CancellationToken ct)
     {
         // Per-connection accumulators for input-resolution parsing (see DetectedInputResolution).
         // rawW/rawH from the first Video stream line; rotationQuarterTurn from a later display-matrix
@@ -401,6 +580,8 @@ public sealed partial class VisionSession(VisionSessionOptions options, LatestFr
             {
                 // Several lines per frame — consumed for the arrival stamp, never logged.
                 if (stamps.TryParseLine(line)) continue;
+                if (sideStamps?.TryParseLine(line) == true) continue;
+                if (FrameArrivalStamps.IsShowinfoLine(line)) continue;
 
                 var safeLine = CredentialScrubber.Scrub(line);
                 logger.LogDebug("ffmpeg (vision): {Line}", safeLine);
@@ -420,6 +601,10 @@ public sealed partial class VisionSession(VisionSessionOptions options, LatestFr
                     {
                         rawW = int.Parse(m.Groups[1].Value);
                         rawH = int.Parse(m.Groups[2].Value);
+                        // The camera's stream opened: whatever fails after this isn't the camera.
+                        // Set here, not once the banner is past, since an output ffmpeg can't open
+                        // stops it before that point.
+                        _bannerSeenThisAttempt = true;
                     }
                     else if (rawW != 0 && RotationLine.Match(line) is { Success: true } rot
                         && double.TryParse(rot.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var deg))

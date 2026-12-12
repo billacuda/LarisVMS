@@ -57,3 +57,9 @@ public record SceneHeatDto(Guid CameraId, string CameraName, string Source, stri
 
 /// <summary>An uploaded scene heatmap background: the image as Base64 and its pixel size.</summary>
 public record SceneBackgroundUpload(string ImageBase64, int Width, int Height);
+
+/// <summary>Faces: paths named people walked on one camera (Activity → Scene → Show paths). Points are
+/// normalized 0-1 [x, y] pairs. Truncated: more paths matched than were sent.</summary>
+public record PersonPathsDto(Guid CameraId, List<PersonPathDto> Paths, bool Truncated);
+
+public record PersonPathDto(Guid PersonId, string Name, DateTime AtUtc, List<float[]> Points);

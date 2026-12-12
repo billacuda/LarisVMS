@@ -6,6 +6,8 @@ Adding cameras, the camera list, streams, device settings, groups, multi-lens de
 
 Use **Cameras → Discover** to scan the LAN for ONVIF devices, or **Cameras → Add** to enter a device service URL (for example `http://192.168.1.50/onvif/device_service`) and credentials. LarisVMS then **probes** the camera: it reads its ONVIF capabilities and streams and picks the Main and Sub streams.
 
+A camera without ONVIF can be added by its RTSP stream addresses instead: under **Connect with**, choose **RTSP URL**, then enter the **Main stream URL** (for example `rtsp://192.168.1.50:554/stream1`) and, if the camera has one, a lower-resolution **Sub stream URL** on the same camera. A user name and password written into an address (`rtsp://user:password@…`) are moved to the camera's encrypted credentials, and the address is saved without them. **Test stream** asks the camera for each stream from the server, without saving, and shows whether it answered, whether the credentials worked, and its video and audio codecs. LarisVMS records H.264 and H.265. Such a camera records, plays back, and runs motion and AI detection like any other, but PTZ, camera events, event tags, device settings, multi-channel splitting, vendor integrations, and ONVIF two-way audio need ONVIF. It shows an **RTSP** badge in the camera list.
+
 Assign a **recorder node**, or the camera won't record.
 
 ## The camera list
@@ -18,7 +20,7 @@ Tick cameras to act on several at once: **Reassign selected to node**, or **Devi
 
 ## Re-probing
 
-**Re-probe** on a camera's page reads its capabilities and streams again. Do this after changing the camera's resolution, codec, or firmware on its own web page. Changes made in [Device settings](#device-settings) re-probe automatically. Changing the device URL re-probes automatically on save. **Settings → Camera settings** can re-probe every camera once a day. Cameras are probed one at a time, so cheap cameras don't drop their recording sessions. Stream names and enabled flags are kept across a re-probe.
+**Re-probe** on a camera's page reads its capabilities and streams again. Do this after changing the camera's resolution, codec, or firmware on its own web page. Changes made in [Device settings](#device-settings) re-probe automatically. Changing the device URL re-probes automatically on save. **Settings → Camera settings** can re-probe every camera once a day. Cameras are probed one at a time, so cheap cameras don't drop their recording sessions. Stream names and enabled flags are kept across a re-probe. For a camera added by RTSP URL, Re-probe checks each stream the way **Test stream** does and updates its codecs; changing a stream address on its page checks it on save.
 
 ## Streams
 

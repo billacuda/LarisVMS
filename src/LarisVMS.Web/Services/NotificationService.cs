@@ -78,6 +78,8 @@ public sealed class NotificationService(
                 if (user is null || !IsActive(user, now)) continue;
                 if (cameraId is { } cam && !await CanViewCameraAsync(user.Id, cam, ct)) continue;
                 if (AlertRuleEditing.IsNodeCondition(rule.ConditionType) && !await CanSeeNodeAsync(user.Id, rule.NodeId, ct)) continue;
+                // A face alert names who arrived: only for someone allowed to see people.
+                if (AlertRuleEditing.IsFace(rule.ConditionType) && !await permissions.HasPermissionAsync(user.Id, "Faces", "View", ct)) continue;
 
                 using var language = Loc.InLanguage(await LanguageOfAsync(user.Id, ct));
                 var payload = new NotificationPayload(id, rule.Name, message(), url, tag, atUtc);

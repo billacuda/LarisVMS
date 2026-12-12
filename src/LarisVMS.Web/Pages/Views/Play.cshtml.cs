@@ -51,6 +51,7 @@ public class PlayModel(IViewService viewService, ICameraService cameraService, I
                 PathDissolveSeconds = PathDissolve.Clamp(await settings.GetAsync(PathDissolve.SettingKey, PathDissolve.Default)),
                 TalkCameraIds = await cameraAccess.GetAccessibleCameraIdsAsync(User, CameraAccessActions.Talk),
                 RecordCameraIds = await PlayViewModelBuilder.RecordableCamerasAsync(User, cameraAccess, permissions),
+                CanSeeFaces = (await permissions.GetGrantedAsync(User)).Has("Faces", "View"),
             };
             return Page();
         }

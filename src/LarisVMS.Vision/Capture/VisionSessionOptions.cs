@@ -41,4 +41,12 @@ public sealed record VisionSessionOptions(
     /// is genuinely higher (never causing frame duplication). 0 = no filter.</summary>
     int FpsCap = 0,
     int StalledThresholdSeconds = 30,
-    int PollIntervalSeconds = 5);
+    int PollIntervalSeconds = 5,
+    /// <summary>A second output from the same decode: full-resolution BGRA frames for faces. Null
+    /// for one output (detection only), exactly as before.</summary>
+    SideOutputOptions? Side = null);
+
+/// <summary>The face worker's frames, split off the same decode as detection so a camera with faces
+/// on is decoded once instead of twice. BGRA at <paramref name="Width"/>x<paramref name="Height"/>,
+/// at most <paramref name="FpsCap"/> a second, published into <paramref name="Slot"/>.</summary>
+public sealed record SideOutputOptions(int Width, int Height, int FpsCap, LatestFrameSlot Slot);

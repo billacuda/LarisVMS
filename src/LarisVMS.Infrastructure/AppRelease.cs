@@ -13,9 +13,9 @@ namespace LarisVMS.Infrastructure;
 /// </summary>
 public static class AppRelease
 {
-    public const string Version = "0.223.2";
+    public const string Version = "0.224.0";
 
-    public const string Notes = "Fixed: footage is no longer lost when clocks go back, exports no longer overwrite each other or stay on running, saved changes reach nodes right away, nodes catch up after a long outage, and cameras that come and go recover. Changed: Help and the interface are complete in all nine languages, and nodes and the server do less work. Security: camera access is checked every minute for two-way audio, detection boxes, and motion zones, and the media proxy limits connections.";
+    public const string Notes = "Added: face detection and recognition, a People page to name and manage the people seen, face alerts, names on snapshots and live video, activity by person, and object detection on an Intel NPU, Google Coral Edge TPU, or Hailo-8 module. Fixed: \"Object\" listed twice in the snapshot widget, and MSI upgrades asking again for the registration key and certificate password.";
 
     /// <summary>Adds this release's AppVersions row unless it's already there. Idempotent.</summary>
     public static async Task EnsureRecordedAsync(ApplicationDbContext db, CancellationToken ct = default)

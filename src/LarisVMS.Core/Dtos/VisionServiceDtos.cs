@@ -207,7 +207,30 @@ public record VisionStartCameraRequest(
     /// inference, so they never get tracked, boxed, snapshotted, or stored (see
     /// CocoCategoryMap.ParseIgnoredObjects). Empty = ignore nothing. Part of NodeWorker's restart
     /// signature. Appended last.</summary>
-    string IgnoredObjects = "")
+    string IgnoredObjects = "",
+    /// <summary>Faces.Enabled for this camera: look for faces on tracked people and recognize them.
+    /// Off by default. The rest of the Face* fields only matter when it's on. Part of NodeWorker's
+    /// restart signature. Appended last.</summary>
+    bool FaceDetection = false,
+    /// <summary>Faces.Confidence (0-1): the face detector's own minimum score. Default 0.75.</summary>
+    double FaceConfidence = 0.75,
+    /// <summary>Faces.MinRecognitionPx: the smallest face height, in pixels of the face capture, that
+    /// is kept at all. Smaller faces are ignored.</summary>
+    int FaceMinRecognitionPx = 40,
+    /// <summary>Faces.DetectorModel: "yunet" (built in) or the name of a drop-in in models/faces.</summary>
+    string FaceDetectorModel = "yunet",
+    /// <summary>Faces.EmbedderModel: "auraface" (built in) or the name of a drop-in in models/faces.</summary>
+    string FaceEmbedderModel = "auraface",
+    /// <summary>Faces.MatchThreshold: the cosine similarity at which a face counts as a named person.</summary>
+    double FaceMatchThreshold = 0.45,
+    /// <summary>The most the long edge, in pixels, of the separate frames faces are cut from may be
+    /// (the detection frames are only about 640 px across, too small for faces past a few metres).
+    /// The stream is never scaled up, so this default means the camera's own resolution: a 4K
+    /// camera's faces get twice the pixels they would at 1920.</summary>
+    int FaceCaptureLongEdge = 8192,
+    /// <summary>Faces.MinClarity (percent): the least FaceQuality.Score a face needs to be kept;
+    /// blurry, side-on, and barely detected faces are ignored. Appended last.</summary>
+    int FaceMinClarity = 35)
 {
     /// <summary>What this camera should be called in a log line. The operator's own name when there
     /// is one, otherwise the first block of the camera id — short enough to scan a column of, and
@@ -250,7 +273,38 @@ public record VisionDetectedObjectItem(
     DateTime? SpeedMeasuredAtUtc = null,
     /// <summary>Where the object went while moving: box centres as SceneHeat.FormatPath text. Feeds
     /// the scene heatmap. Null when it never moved, or from an older Vision build.</summary>
-    string? Path = null);
+    string? Path = null,
+    /// <summary>The person's best face while it was tracked, when face detection is on for the
+    /// camera. Null for other objects, when no face was seen, and from an older Vision build.</summary>
+    VisionFaceItem? Face = null);
+
+/// <summary>The single best face of one tracked person (see LarisVMS.Core.Entities.Face). Box is
+/// normalized 0-1 in the camera's frame. Embedding is null when the face was too small to recognize.
+/// PersonId is the node's live match against the gallery it was last sent; the server checks it again.
+/// UnknownConfirmed: the face was recognized at least three times (or the person left) and matched
+/// nobody, which is what an "unknown person" alert waits for.</summary>
+public record VisionFaceItem(
+    DateTime AtUtc,
+    double X, double Y, double W, double H,
+    double DetectorScore,
+    double Quality,
+    float[]? Embedding,
+    string? EmbeddingModel,
+    /// <summary>WebP, about 160 px on the long edge.</summary>
+    byte[]? Thumbnail,
+    Guid? PersonId,
+    double? MatchScore,
+    int Looks,
+    bool UnknownConfirmed,
+    /// <summary>The embedding's length before it was normalized: short for something the
+    /// recognizer can't see a face in. Null from a Vision Service that predates it.</summary>
+    float? EmbeddingNorm = null);
+
+/// <summary>Node -&gt; Vision Service (POST /faces/gallery): every named person the server recognizes,
+/// with their reference embeddings (base64 of little-endian float32). Replaces the previous gallery.</summary>
+public record VisionFaceGallery(string Version, string EmbeddingModel, List<VisionFaceGalleryPerson> People);
+
+public record VisionFaceGalleryPerson(Guid PersonId, string Name, List<string> Embeddings);
 
 /// <summary>Node -&gt; Vision Service: stop watching a camera (disabled, reassigned, or the node is
 /// shutting down this camera's session).</summary>
@@ -333,4 +387,10 @@ public record VisionLiveDetectionBox(
     /// null otherwise.</summary>
     double? SpeedKph = null,
     /// <summary>The track's primary color name (ObjectColors), null while unknown.</summary>
-    string? Color = null);
+    string? Color = null,
+    /// <summary>The named person this track was recognized as, when face recognition is on. The web
+    /// tier removes these for viewers without the Faces.View permission.</summary>
+    Guid? PersonId = null,
+    string? PersonName = null,
+    /// <summary>The face's own box, normalized 0-1, when a face was seen on this track.</summary>
+    double? FaceX = null, double? FaceY = null, double? FaceW = null, double? FaceH = null);

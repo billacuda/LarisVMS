@@ -43,6 +43,36 @@ public sealed class NodeControlClient(IHttpClientFactory httpClientFactory, ILog
         }
     }
 
+    /// <summary>Faces: has the node's Vision Service find and recognize the faces in a photo (to
+    /// enroll a person). Null when the node can't be reached or has no face detection running; the
+    /// message says why.</summary>
+    public async Task<(EnrollPhotoResponse? Result, string? Error)> EnrollPhotoAsync(Node node, byte[] image, CancellationToken ct = default)
+    {
+        if (node is not { LastIpAddress: { } ip, LivePort: { } port, MediaSigningKey: { } key })
+            return (null, null);
+
+        var token = MediaToken.IssueForNodeControl("faces-enroll", key, TimeSpan.FromSeconds(60));
+        var client = httpClientFactory.CreateClient(LarisVMS.Core.Security.NodeTlsTargets.HttpClientName);
+        client.Timeout = TimeSpan.FromSeconds(60);
+        try
+        {
+            var request = MediaTokenRequest.Create(HttpMethod.Post, $"http://{ip}:{port}/faces/enroll?token={Uri.EscapeDataString(token)}", token);
+            request.Content = JsonContent.Create(new EnrollPhotoRequest(image));
+            var response = await client.SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                var body = await response.Content.ReadAsStringAsync(ct);
+                return (null, body.Length > 300 ? body[..300] : body);
+            }
+            return (await response.Content.ReadFromJsonAsync<EnrollPhotoResponse>(cancellationToken: ct), null);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            logger.LogInformation(ex, "Could not reach node {Node} ({Ip}:{Port}) to enroll a face photo.", node.Name, ip, port);
+            return (null, null);
+        }
+    }
+
     /// <summary>Proxies a node's <c>POST /reconcile-now</c> — wakes its reconcile loop immediately
     /// instead of leaving it to notice a just-saved setting within its own 30s poll. Fire-and-forget
     /// by design from the caller's side: never throws, and a node that's briefly unreachable just means

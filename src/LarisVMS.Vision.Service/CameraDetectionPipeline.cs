@@ -99,6 +99,8 @@ public sealed class CameraDetectionPipeline : IAsyncDisposable
     private readonly DFineWeights _dfineWeights;
     private readonly YoloXSize _yoloXSize;
     private readonly DiscoveredModel? _customModel;
+    // Non-null when detection runs on an AI accelerator module — see the constructor parameter.
+    private readonly LarisVMS.Vision.Inference.Accelerators.AcceleratorModel? _acceleratorModel;
     // Non-null only for Detection.Backend = "ExternalHttp" — bypasses the whole local-model path in
     // DetectionEngineFactory.Create and builds an HttpDetectionEngine instead.
     private readonly ExternalDetectionConfig? _externalConfig;
@@ -291,6 +293,29 @@ public sealed class CameraDetectionPipeline : IAsyncDisposable
     // about an object's real color.
     private readonly TrackObjectBook _objects = new();
     private readonly SpeedTrapMeter _speedMeter;
+
+    // Faces (VisionStartCameraRequest.FaceDetection): null when off. Each moving person is looked at
+    // for a face about three times a second (FaceLookGap); the worker sets _faceIdentityChanged when a
+    // track is first recognized or confirmed unknown, and the person span is then reported at once so
+    // a face alert doesn't wait for the 15-second checkpoint.
+    private readonly FaceEngineHost? _faceHost;
+    private readonly FaceWorker? _faces;
+    // Face frames (BGRA, full resolution): split off _session's decode, or from the face worker's own
+    // stream when that can't run. Null with faces off.
+    private readonly LatestFrameSlot? _faceSlot;
+    private int _faceIdentityChanged;
+    private static readonly TimeSpan FaceLookGap = TimeSpan.FromMilliseconds(330);
+    // Face-first person snapshots: the face worker crops a snapshot from the full-resolution frame a
+    // clear face was seen in and queues it here (worker thread); the inference loop drains it, so the
+    // best-frame state below keeps its single-thread ownership. Once the open person span has a face
+    // snapshot (_personFaceSnapshot set), it is face-locked: PromoteAuthoritativeBest no longer moves
+    // the person label to a faceless composite frame, and only a better face (FaceSnapshotScore)
+    // replaces it. Cleared when the person span closes.
+    private readonly ConcurrentQueue<FaceWorker.FaceSnapshot> _faceSnapshots = new();
+    private FaceSnapshotScore? _personFaceSnapshot;
+    // The union of the previous frame's moving boxes (normalized), what a face snapshot frames.
+    private NormalizedBox? _lastMovingArea;
+    private const string PersonLabel = "person";
     // A speed reading counts only for a track the movement rule called moving within this long. (A
     // reading used to make a track moving on its own; the movement rule now catches a vehicle coming
     // straight at the camera by its growing box, and a reading alone can come from a jumping box.)
@@ -314,9 +339,16 @@ public sealed class CameraDetectionPipeline : IAsyncDisposable
         // request.LocalModelName resolved to, via CameraPipelineManager.ResolveCustomModel
         // (ModelDiscovery.Scan). Threaded straight through to DetectionEngineFactory.Create in
         // InferenceLoopAsync.
-        DiscoveredModel? customModel = null)
+        DiscoveredModel? customModel = null,
+        // Process-wide face models and gallery; only used when the request turns faces on.
+        FaceEngineHost? faceHost = null,
+        // Non-null when object detection runs on an AI accelerator module (Vision__DetectorDevice:
+        // Coral, Hailo, RKNN) — the model CameraPipelineManager resolved for it. Its fixed input size
+        // replaces the family's network size; slicing, GPU preprocessing and TensorRT don't apply.
+        LarisVMS.Vision.Inference.Accelerators.AcceleratorModel? acceleratorModel = null)
     {
         _request = request;
+        _faceHost = faceHost;
         _speedMeter = new SpeedTrapMeter(request.SpeedTraps ?? []);
         _http = http;
 
@@ -375,6 +407,22 @@ public sealed class CameraDetectionPipeline : IAsyncDisposable
                 ? DetectionModelCatalog.GetYoloXNetworkSize(yoloXSize)
                 : InferenceProfile.DefaultNetworkSize;
 
+        // An AI accelerator module's model was compiled for one input size; it runs whole frames
+        // (no slicing: these devices take one fixed-size image per call, and one Coral shared by
+        // several cameras has no time to spare for several tiles per frame).
+        var accelerator = external ? null : acceleratorModel;
+        _acceleratorModel = accelerator;
+        if (accelerator is not null)
+        {
+            networkSize = accelerator.InputSize;
+            if (aspectMode == AspectMode.Slice)
+            {
+                _logger.LogInformation("Camera {Camera}: Slice mode doesn't apply on the {Device} — detecting on the whole frame, letterboxed.",
+                    request.DisplayName, LarisVMS.Vision.Inference.DetectorDevices.DisplayName(accelerator.Device));
+                aspectMode = AspectMode.Letterbox;
+            }
+        }
+
         _sourceWidth = request.Width;
         _sourceHeight = request.Height;
 
@@ -420,7 +468,7 @@ public sealed class CameraDetectionPipeline : IAsyncDisposable
         }
         else
         {
-            _profile = InferenceProfile.Create(request.Width, request.Height, aspectMode, networkSize);
+            _profile = InferenceProfile.Create(request.Width, request.Height, aspectMode, networkSize, fixedModelInput: accelerator is not null);
             captureWidth = _profile.NetworkWidth;
             captureHeight = _profile.NetworkHeight;
 
@@ -434,7 +482,7 @@ public sealed class CameraDetectionPipeline : IAsyncDisposable
             // pixels_yuv420sp instead of a JPEG" (ExternalInferenceTransport.PixelsYuv420).
             gpuPreprocessing = external
                 ? externalTransport == ExternalInferenceTransport.PixelsYuv420
-                : request.GpuPreprocessing && modelFamily == DetectionModelFamily.DFine;
+                : request.GpuPreprocessing && modelFamily == DetectionModelFamily.DFine && accelerator is null;
             letterboxGeometry = aspectMode == AspectMode.Letterbox
                 ? new LetterboxGeometry(_profile.ScaledWidth, _profile.ScaledHeight, _profile.PadLeft, _profile.PadTop)
                 : null;
@@ -446,12 +494,25 @@ public sealed class CameraDetectionPipeline : IAsyncDisposable
             : captureWidth * captureHeight * 4;
 
         _slot = new LatestFrameSlot(frameBytes);
+
+        // Faces read the same stream at full resolution. Rather than a second ffmpeg decoding it all
+        // again, this one splits face frames off its decode into _faceSlot (FaceWorker reads them);
+        // if that output can't run here, the face worker opens its own stream (OnSideOutputUnavailable).
+        SideOutputOptions? faceOutput = null;
+        if (request.FaceDetection && faceHost is not null)
+        {
+            var (faceWidth, faceHeight) = FaceWorker.CaptureSizeFor(request);
+            _faceSlot = new LatestFrameSlot(faceWidth * faceHeight * 4);
+            faceOutput = new SideOutputOptions(faceWidth, faceHeight, FaceWorker.CaptureFpsFor(request), _faceSlot);
+        }
+
         _session = new VisionSession(
             new VisionSessionOptions(resolvedFfmpegPath, request.RtspUri, captureWidth, captureHeight,
                 request.HardwareAcceleration,
                 Letterbox: letterboxGeometry,
                 Nv12Output: gpuPreprocessing,
-                FpsCap: request.DecodeFpsCap),
+                FpsCap: request.DecodeFpsCap,
+                Side: faceOutput),
             _slot, loggerFactory.CreateLogger<VisionSession>());
         _session.InputResolutionDetected += OnInputResolutionDetected;
 
@@ -474,10 +535,10 @@ public sealed class CameraDetectionPipeline : IAsyncDisposable
         // detects the resulting non-finite output at runtime and rebuilds that camera's engine at
         // FP32 automatically — see DFineEngine.HasNonFiniteOverflow and
         // TriggerDFineFp32RebuildIfNeeded below.
-        var (enableTensorRt, tensorRtPrecision, layerNormFp32Fallback) = external
+        var (enableTensorRt, tensorRtPrecision, layerNormFp32Fallback) = external || accelerator is not null
             ? (false, serviceOptions.TensorRtPrecision, false) // no local ONNX session at all
             : (serviceOptions.EnableTensorRt, serviceOptions.TensorRtPrecision, false);
-        if (!external && modelFamily == DetectionModelFamily.DFine)
+        if (!external && accelerator is null && modelFamily == DetectionModelFamily.DFine)
         {
             (enableTensorRt, tensorRtPrecision, layerNormFp32Fallback) = dfineTensorRtMode.Trim().ToLowerInvariant() switch
             {
@@ -542,6 +603,16 @@ public sealed class CameraDetectionPipeline : IAsyncDisposable
         var trackerOptions = ByteTrackOptions.ForFamily(modelFamily, request.Confidence, _sourceWidth, _sourceHeight);
         _trackerNewTrackThreshold = trackerOptions.HighThreshold;
         _tracker = new ByteTracker(trackerOptions);
+
+        if (_faceSlot is not null && faceHost is not null)
+        {
+            _faces = new FaceWorker(request, resolvedFfmpegPath, faceHost, _objects,
+                () => Interlocked.Exchange(ref _faceIdentityChanged, 1), loggerFactory,
+                _faceSlot, sharedCapture: _session.SideOutputActive,
+                snapshot => _faceSnapshots.Enqueue(snapshot));
+            _session.SideOutputUnavailable += OnSideOutputUnavailable;
+            faceHost.GalleryChanged += OnGalleryChanged;
+        }
 
         _runTask = RunAsync(_cts.Token);
     }
@@ -657,7 +728,7 @@ public sealed class CameraDetectionPipeline : IAsyncDisposable
             engine = await Task.Run(() => EngineBuildGate.Build(
                 _request.DisplayName, _engineOptions,
                 () => DetectionEngineFactory.Create(_modelFamily, _dfineWeights, _yoloXSize,
-                    _engineOptions, _profile, _loggerFactory, _sliceLayout, _externalConfig, _customModel),
+                    _engineOptions, _profile, _loggerFactory, _sliceLayout, _externalConfig, _customModel, _acceleratorModel),
                 _logger, ct), ct);
         }
         catch (OperationCanceledException) { return; }
@@ -687,6 +758,7 @@ public sealed class CameraDetectionPipeline : IAsyncDisposable
         _lastCadenceAllocatedBytes = GC.GetTotalAllocatedBytes();
         _lastCadenceGcPause = GC.GetTotalPauseDuration();
         _session.TakeDecodeDelayStats();
+        _session.TakeSideFrameCount();
 
         // One buffer for the whole loop rather than a fresh array per frame. At the detection frame
         // size this is a Large Object Heap allocation every time (640x640 BGRA is 1.56 MB), and on a
@@ -913,6 +985,15 @@ public sealed class CameraDetectionPipeline : IAsyncDisposable
                 }
                 if (moving) _lastMovingAtByLabel[label] = now;
 
+                if (_faces is not null && string.Equals(label, PersonLabel, StringComparison.OrdinalIgnoreCase)
+                    && _objects.TryBeginFaceLook(trackId, now, FaceLookGap, _request.FaceMatchThreshold))
+                {
+                    _faces.RequestLook(trackId,
+                        box.Left / (double)_sourceWidth, box.Top / (double)_sourceHeight,
+                        box.Width / (double)_sourceWidth, box.Height / (double)_sourceHeight,
+                        _lastMovingArea, detection.Confidence);
+                }
+
                 movingThisFrame.Add((label, detection));
                 // Pass G: a track we've never snapshotted starting to move is what triggers this
                 // frame's first Sub-frame snapshot after this loop. The progressive upgrade on
@@ -946,6 +1027,11 @@ public sealed class CameraDetectionPipeline : IAsyncDisposable
                 ? MovementState.Moving
                 : MovementState.Idle;
 
+            var (personId, personName, liveFace) = _faces is null
+                ? ((Guid?)null, (string?)null, (TrackObjectBook.FaceLook?)null)
+                : _objects.LiveFaceOf(trackId);
+            // A face box only while it's fresh: the person has moved on from an old look.
+            if (liveFace is not null && now - liveFace.AtUtc > TimeSpan.FromSeconds(1)) liveFace = null;
             liveBoxes.Add(new VisionLiveDetectionBox(
                 trackId, rawCategory, rawLabel, liveState.ToString(),
                 detection.BoundingBox.Left / (double)_sourceWidth,
@@ -953,7 +1039,8 @@ public sealed class CameraDetectionPipeline : IAsyncDisposable
                 detection.BoundingBox.Width / (double)_sourceWidth,
                 detection.BoundingBox.Height / (double)_sourceHeight,
                 detection.Confidence,
-                _objects.SpeedOf(trackId), _objects.ColorOf(trackId)));
+                _objects.SpeedOf(trackId), _objects.ColorOf(trackId),
+                personId, personName, liveFace?.X, liveFace?.Y, liveFace?.W, liveFace?.H));
         }
 
         // A label with no instance in this frame still needs to observe absence, so its
@@ -1012,6 +1099,29 @@ public sealed class CameraDetectionPipeline : IAsyncDisposable
 
         _liveSnapshot = liveBoxes;
         Interlocked.Exchange(ref _liveSnapshotTicksUtc, now.Ticks);
+
+        // What a face snapshot taken from a later look should frame: everything moving now.
+        NormalizedBox? movingArea = null;
+        foreach (var (_, det) in movingThisFrame)
+        {
+            var mb = det.BoundingBox;
+            var b = new NormalizedBox(mb.Left / (double)_sourceWidth, mb.Top / (double)_sourceHeight,
+                mb.Width / (double)_sourceWidth, mb.Height / (double)_sourceHeight);
+            movingArea = movingArea is { } area ? area.Union(b) : b;
+        }
+        _lastMovingArea = movingArea;
+
+        // Face snapshots from the face worker: the person's snapshot becomes the frame their face was
+        // seen in, and the span is reported at once so the Snapshots page (and alerts) get it.
+        var faceSnapshotTaken = DrainFaceSnapshots();
+
+        // A person was just recognized, or confirmed unknown: report their span now (face alerts).
+        if ((Interlocked.Exchange(ref _faceIdentityChanged, 0) == 1 | faceSnapshotTaken)
+            && _hysteresisByLabel.TryGetValue(PersonLabel, out var personHysteresis)
+            && personHysteresis.CurrentInProgressSpan(now, CheckpointRecency) is { } personSpan)
+        {
+            EnqueueReport(personSpan, PersonLabel, CocoCategoryMap.Resolve(PersonLabel), spanClosed: false);
+        }
 
         // Pass G / progressive best snapshot: how well this frame captures *every* moving object
         // at once — the count plus their cumulative confidence*area. Boxes are in this camera's
@@ -1282,6 +1392,8 @@ public sealed class CameraDetectionPipeline : IAsyncDisposable
         var decodeSummary = decodeStamped == 0
             ? "decode delay n/a (no arrival stamps)"
             : $"decode delay avg {decodeAvgMs:F0} ms, max {decodeMaxMs:F0} ms";
+        var faceFrames = _session.TakeSideFrameCount();
+        if (_session.SideOutputActive) decodeSummary += $", face frames {faceFrames / seconds:F1} fps from the same decode";
 
         // New tracks in the window, and how many never got a second frame: many dropped means objects
         // are lost before any box shows (detection running too few frames a second for how fast they move).
@@ -1469,6 +1581,9 @@ public sealed class CameraDetectionPipeline : IAsyncDisposable
 
         foreach (var group in moving.GroupBy(m => m.Label, StringComparer.OrdinalIgnoreCase))
         {
+            // Face-locked: the person keeps the frame their face was seen in (DrainFaceSnapshots).
+            if (_personFaceSnapshot is not null && string.Equals(group.Key, PersonLabel, StringComparison.OrdinalIgnoreCase))
+                continue;
             var det = group
                 .OrderByDescending(m => MovementClassifier.Score(m.Detection.Confidence, NormArea(m.Detection.BoundingBox)))
                 .First().Detection;
@@ -1480,6 +1595,27 @@ public sealed class CameraDetectionPipeline : IAsyncDisposable
         }
 
         _stagedSnapshotScore = frameScore;
+    }
+
+    /// <summary>Takes the face worker's queued face snapshots: each one that beats the open person
+    /// span's current face (recognized over unknown, then quality) is shipped as an eager crop and
+    /// becomes the person label's authoritative best frame, face-locking it. A snapshot arriving after
+    /// the person span closed is dropped. True when the person's snapshot changed.</summary>
+    private bool DrainFaceSnapshots()
+    {
+        var changed = false;
+        while (_faceSnapshots.TryDequeue(out var snapshot))
+        {
+            if (!_hysteresisByLabel.TryGetValue(PersonLabel, out var hysteresis) || !hysteresis.IsActive) continue;
+            if (!snapshot.Score.Beats(_personFaceSnapshot)) continue;
+
+            _personFaceSnapshot = snapshot.Score;
+            _ = PostEagerCropAsync(snapshot.AtUtc, snapshot.Image);
+            var box = snapshot.PersonBox;
+            _authoritativeBestByLabel[PersonLabel] = new BestFrame(snapshot.AtUtc, box.X, box.Y, box.W, box.H, snapshot.Confidence);
+            changed = true;
+        }
+        return changed;
     }
 
     /// <summary>Whether a detection coming into view may be hidden track <paramref name="hiddenId"/>
@@ -1623,6 +1759,7 @@ public sealed class CameraDetectionPipeline : IAsyncDisposable
         {
             _bestFrames.Reset(label);
             _authoritativeBestByLabel.Remove(label);
+            if (string.Equals(label, PersonLabel, StringComparison.OrdinalIgnoreCase)) _personFaceSnapshot = null;
             _peakMovingCountByLabel.Remove(label);
             _objects.ReleaseFinished(label);
             // Once every co-detected label's span has closed, nothing on screen is described by the
@@ -1716,6 +1853,16 @@ public sealed class CameraDetectionPipeline : IAsyncDisposable
             height > width ? "Portrait" : "Landscape");
     }
 
+    /// <summary>A person renamed on the server shows the new name on live tracks straight away.</summary>
+    private void OnGalleryChanged()
+    {
+        if (_faceHost is { } host) _objects.RenamePeople(host.Gallery.NameOf);
+    }
+
+    /// <summary>The shared decode gave up its face output (see VisionSession.SideOutputUnavailable):
+    /// faces get their own stream, as they had before the decode was shared.</summary>
+    private void OnSideOutputUnavailable() => _faces?.StartOwnCapture();
+
     private async Task PostEagerCropAsync(DateTime atUtc, byte[] image)
     {
         try
@@ -1762,9 +1909,14 @@ public sealed class CameraDetectionPipeline : IAsyncDisposable
         }
         await FlushPendingReportsAsync(CancellationToken.None);
 
+        if (_faceHost is not null) _faceHost.GalleryChanged -= OnGalleryChanged;
+        _session.SideOutputUnavailable -= OnSideOutputUnavailable;
+        if (_faces is not null) await _faces.DisposeAsync();
         _session.InputResolutionDetected -= OnInputResolutionDetected;
         _cts.Dispose();
         _slot.Dispose();
+        // After the face worker and the session, the two things that use it.
+        _faceSlot?.Dispose();
         _engine?.Dispose();
         Volatile.Write(ref _disposed, true);
         Interlocked.Exchange(ref _replacementEngine, null)?.Dispose();

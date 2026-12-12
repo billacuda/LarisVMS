@@ -479,8 +479,11 @@ builder.Services.AddScoped<IUserPreferenceService, UserPreferenceService>();
 builder.Services.AddScoped<ICameraAccessService, CameraAccessService>();
 builder.Services.AddScoped<ICameraDiscoveryService, CameraDiscoveryService>();
 builder.Services.AddScoped<ICameraService, CameraService>();
+// Cameras added by RTSP URL: Test stream and their probe (an RTSP DESCRIBE; no ffmpeg on the server).
+builder.Services.AddSingleton<IRtspProbe, LarisVMS.Infrastructure.Rtsp.RtspProbe>();
 builder.Services.AddScoped<ICameraGroupService, CameraGroupService>();
 builder.Services.AddScoped<INodeService, NodeService>();
+builder.Services.AddScoped<IFaceService, FaceService>();
 builder.Services.AddScoped<INodeBuildService, NodeBuildService>();
 builder.Services.AddScoped<IBundledBuildRegistrar, BundledBuildRegistrar>();
 // Failover plan phase 2: standalone relay tier.
@@ -506,6 +509,7 @@ builder.Services.AddScoped<IZoneService, ZoneService>();
 builder.Services.AddScoped<ISpeedTrapService, SpeedTrapService>();
 builder.Services.AddScoped<SpeedRollupService>();
 builder.Services.AddScoped<SceneHeatRollupService>();
+builder.Services.AddScoped<PersonActivityRollupService>();
 // Tamper evidence: the signing key, segment hash chains, and signed export manifests.
 builder.Services.AddScoped<ISigningKeyService, SigningKeyService>();
 builder.Services.AddScoped<IFootageKeyService, FootageKeyService>();
@@ -602,6 +606,11 @@ builder.Services.AddSingleton<LarisVMS.Web.Services.HomeAssistant.HomeAssistantB
 builder.Services.AddSingleton<IDetectionEventSink>(sp => new DetectionEventFanOut(
     sp.GetRequiredService<DetectionAlertService>(), sp.GetRequiredService<LarisVMS.Web.Services.HomeAssistant.HomeAssistantBridge>()));
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DetectionAlertService>());
+// Faces: NodeService hands each recorded face to FaceClusteringService (grouping into people), which
+// then hands it to DetectionAlertService for face alerts.
+builder.Services.AddSingleton<FaceClusteringService>();
+builder.Services.AddSingleton<IFaceEventSink>(sp => sp.GetRequiredService<FaceClusteringService>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<FaceClusteringService>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<LarisVMS.Web.Services.HomeAssistant.HomeAssistantBridge>());
 builder.Services.AddHostedService<BookmarkRetentionService>();
 builder.Services.AddHostedService<ExportRetentionService>();
@@ -1178,6 +1187,11 @@ nodesApi.MapGet("/config", async (HttpContext ctx, INodeService nodeService, Can
     return Results.Json(await nodeService.GetConfigAsync(node.Id, ct));
 });
 
+// Faces: the named people every node matches live faces against (their reference embeddings, no
+// pictures). A node fetches it when NodeConfigResponse.FaceGalleryVersion changes.
+nodesApi.MapGet("/face-gallery", async (IFaceService faces, CancellationToken ct) =>
+    Results.Json(await faces.GetGalleryAsync(ct)));
+
 // A detection model .onnx a node doesn't have bundled (YOLOX — D-FINE ships in the package). Served
 // from the server's own detection-models cache, fetched once from the pinned upstream on a miss.
 // Bearer-authenticated like the rest of /api/nodes/*; any authenticated node may fetch any model.
@@ -1640,7 +1654,8 @@ app.MapMethods("/talk/{cameraId:guid}", WebSocketMethods, async (HttpContext ctx
 // database access at all, so this proxy is the only tier that can.
 app.MapMethods("/live/{cameraId:guid}/detections", WebSocketMethods, async (HttpContext ctx, Guid cameraId, ICameraService cameraService,
     ICameraAccessService cameraAccess, DetectedObjectCategoryColorCache colorCache, ISettingsResolver settings,
-    LarisVMS.Web.Services.MediaRoutingService routing, UserConnectionRegistry connections, CancellationToken ct) =>
+    LarisVMS.Web.Services.MediaRoutingService routing, UserConnectionRegistry connections,
+    Microsoft.AspNetCore.Authorization.IAuthorizationService authorization, CancellationToken ct) =>
 {
     if (!ctx.WebSockets.IsWebSocketRequest)
     {
@@ -1684,6 +1699,9 @@ app.MapMethods("/live/{cameraId:guid}/detections", WebSocketMethods, async (Http
 
     // Read once per connection: speeds go to the browser already formatted in the configured unit.
     var speedUnit = await settings.GetAsync(SpeedUnits.SettingKey, SpeedUnits.Default, ct: ct);
+    // Names of recognized people (and face boxes) only reach a viewer with Faces.View; for anyone
+    // else they're removed here, not just hidden by the page.
+    var showFaces = (await authorization.AuthorizeAsync(ctx.User, "Faces.View")).Succeeded;
 
     using var socketSlot = LarisVMS.Web.Services.SocketLimiter.TryEnter(ctx);
     if (socketSlot is null)
@@ -1695,7 +1713,7 @@ app.MapMethods("/live/{cameraId:guid}/detections", WebSocketMethods, async (Http
     using var lease = connections.Register(ctx.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, ct);
     using var stillAllowed = CancellationTokenSource.CreateLinkedTokenSource(lease.Token);
     _ = RecheckLiveAccessAsync(ctx, cameraId, CameraAccessActions.View, stillAllowed);
-    await ProxyDetectionOverlayAsync(nodeSocket, browserSocket, colorCache, speedUnit, stillAllowed.Token);
+    await ProxyDetectionOverlayAsync(nodeSocket, browserSocket, colorCache, speedUnit, stillAllowed.Token, showFaces);
 }).RequireAuthorization("Cameras.View");
 
 // Object detection plan pass 3c-1: live per-zone motion score wash — same two-hop shape as the
@@ -1989,6 +2007,10 @@ static string? LogSafe(string? value) =>
 
 // What the browser is told when the server can't reach a recorder node: the error itself (with the
 // node's internal address) goes to the server log, not to the client.
+// Faces: the named people an Activity request narrows to (repeated ?person=), at most 50.
+static List<Guid> ActivityPeople(HttpContext ctx) =>
+    [.. ctx.Request.Query["person"].Select(s => Guid.TryParse(s, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).Distinct().Take(50)];
+
 static string NodeUnreachable(HttpContext context, Exception ex)
 {
     context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("NodeRelay")
@@ -2356,14 +2378,34 @@ playbackRoutes.Get("/segments", async (HttpContext ctx, Guid cameraId, DateTime 
 // Activity heatmap: when, by time of day, each type of event happens on this camera. Repeated
 // ?sel= values choose event types ("Animal") or labels ("Animal:cat"); none means the default.
 playbackRoutes.Get("/activity", async (HttpContext ctx, Guid cameraId, string? range, string? view,
-    IActivityService activity, ICameraAccessService cameraAccess, CancellationToken ct) =>
+    IActivityService activity, ICameraAccessService cameraAccess, IPermissionService permissions, CancellationToken ct) =>
 {
     var accessible = await cameraAccess.GetAccessibleCameraIdsAsync(ctx.User, CameraAccessActions.Playback, ct);
     if (accessible is not null && !accessible.Contains(cameraId))
         return Results.Problem(Loc.T("api.youDontHavePlaybackAccess"), statusCode: StatusCodes.Status403Forbidden);
+    // Faces: ?person= narrows to those named people (Faces.View only).
+    if (ActivityPeople(ctx) is { Count: > 0 } people)
+    {
+        if (!(await permissions.GetGrantedAsync(ctx.User, ct)).Has("Faces", "View")) return Results.Forbid();
+        var personHeatmap = await activity.GetPersonHeatmapAsync(cameraId, accessible, range, view, people, ct);
+        return personHeatmap is null ? Results.NotFound() : Results.Json(personHeatmap);
+    }
     var selection = ctx.Request.Query["sel"].Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!).Take(200).ToList();
     var heatmap = await activity.GetHeatmapAsync(cameraId, accessible, range, view, selection, ct);
     return heatmap is null ? Results.NotFound() : Results.Json(heatmap);
+});
+
+// Faces: the paths named people walked (Activity → Scene → Show paths), while the footage is kept.
+playbackRoutes.Get("/person-paths", async (HttpContext ctx, Guid cameraId, string? range, int? fromHour, int? toHour,
+    IActivityService activity, ICameraAccessService cameraAccess, IPermissionService permissions, CancellationToken ct) =>
+{
+    if (!(await permissions.GetGrantedAsync(ctx.User, ct)).Has("Faces", "View")) return Results.Forbid();
+    var accessible = await cameraAccess.GetAccessibleCameraIdsAsync(ctx.User, CameraAccessActions.Playback, ct);
+    if (accessible is not null && !accessible.Contains(cameraId))
+        return Results.Problem(Loc.T("api.youDontHavePlaybackAccess"), statusCode: StatusCodes.Status403Forbidden);
+    if (ActivityPeople(ctx) is not { Count: > 0 } people) return Results.BadRequest();
+    var paths = await activity.GetPersonPathsAsync(cameraId, accessible, range, people, fromHour, toHour, 500, ct);
+    return paths is null ? Results.NotFound() : Results.Json(paths);
 });
 
 // Scene heatmap: where in the camera's picture objects moved, or grid motion happened, over a range.
@@ -2379,8 +2421,16 @@ playbackApi.MapGet("/scene-heat", async (HttpContext ctx, Guid cameraId, string?
     var categories = ctx.Request.Query["cat"].Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!).Take(10).Order().ToList();
     // A reset changes the camera's generation, so the cleared map shows at once.
     var generation = cache.TryGetValue($"scene-heat-gen|{cameraId}", out long gen) ? gen : 0;
+    // Faces: ?person= is where those named people walked (Faces.View only), never cached.
+    var people = ActivityPeople(ctx);
+    if (people.Count > 0 && !(await permissions.GetGrantedAsync(ctx.User, ct)).Has("Faces", "View")) return Results.Forbid();
     var key = $"scene-heat|{cameraId}|{generation}|{range}|{source}|{fromHour}|{toHour}|{string.Join(',', categories)}";
-    if (!cache.TryGetValue(key, out SceneHeatDto? heat))
+    SceneHeatDto? heat;
+    if (people.Count > 0)
+    {
+        heat = await activity.GetPersonSceneHeatAsync(cameraId, accessible, range, people, fromHour, toHour, ct);
+    }
+    else if (!cache.TryGetValue(key, out heat))
     {
         heat = await activity.GetSceneHeatAsync(cameraId, accessible, range, source, categories, fromHour, toHour, ct);
         if (heat is not null) cache.Set(key, heat, TimeSpan.FromMinutes(5));
@@ -2610,9 +2660,14 @@ mapsApi.MapPut("/tile-settings", async (HttpContext ctx, MapTileSettingsDto requ
 
 // The same heatmap for every camera this viewer can review, combined.
 app.MapGet("/api/activity", async (HttpContext ctx, string? range, string? view,
-    IActivityService activity, ICameraAccessService cameraAccess, CancellationToken ct) =>
+    IActivityService activity, ICameraAccessService cameraAccess, IPermissionService permissions, CancellationToken ct) =>
 {
     var accessible = await cameraAccess.GetAccessibleCameraIdsAsync(ctx.User, CameraAccessActions.Playback, ct);
+    if (ActivityPeople(ctx) is { Count: > 0 } people)
+    {
+        if (!(await permissions.GetGrantedAsync(ctx.User, ct)).Has("Faces", "View")) return Results.Forbid();
+        return Results.Json(await activity.GetPersonHeatmapAsync(null, accessible, range, view, people, ct));
+    }
     var selection = ctx.Request.Query["sel"].Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!).Take(200).ToList();
     return Results.Json(await activity.GetHeatmapAsync(null, accessible, range, view, selection, ct));
 }).RequireAuthorization("Playback.View");
@@ -3552,6 +3607,8 @@ var snapshotImage = async (
     return await ProxySnapshotImageAsync(cameraId, await timeline.GetSnapshotImageInfoAsync(cameraId, spanId, ct), httpFactory, ct, httpContext);
 };
 app.MapGet("/snapshot-image/{cameraId:guid}/{spanId:long}", snapshotImage).RequireAuthorization("Playback.View");
+// Faces: thumbnails, person covers, and the People pages' actions.
+app.MapFaceEndpoints();
 // The same picture for API keys: the snapshotPath a webhook sends (AlertEventDetails.SnapshotPath).
 app.MapGet("/api/v1/cameras/{cameraId:guid}/events/{spanId:long}/snapshot", snapshotImage).RequireAuthorization("Playback.View");
 
@@ -4069,7 +4126,8 @@ static async Task ProxyLiveViewAsync(WebSocket node, WebSocket browser, Cancella
 // A single malformed or unparseable tick is skipped rather than tearing down the whole viewer
 // connection over it — the next poll (at most ~150ms later, per DetectionOverlayHandler's own
 // cadence) supersedes it anyway.
-static async Task ProxyDetectionOverlayAsync(WebSocket node, WebSocket browser, DetectedObjectCategoryColorCache colorCache, string speedUnit, CancellationToken ct)
+static async Task ProxyDetectionOverlayAsync(WebSocket node, WebSocket browser, DetectedObjectCategoryColorCache colorCache, string speedUnit, CancellationToken ct,
+    bool showFaces = false)
 {
     var buffer = new byte[64 * 1024];
     // The re-serialize below has to land as the camelCase this app's JS everywhere else expects
@@ -4117,7 +4175,11 @@ static async Task ProxyDetectionOverlayAsync(WebSocket node, WebSocket browser, 
                     CategoryText = Loc.TOr("detection.category." + box.Category.ToLowerInvariant(), box.Category),
                     LabelText = CocoCategoryMap.LocalizedClassName(box.Label),
                     ColorText = string.IsNullOrEmpty(box.Color) ? box.Color : ObjectColors.Display(box.Color),
-                    box.Color, SpeedText = box.SpeedKph is { } kph ? SpeedUnits.Format(kph, speedUnit) : null
+                    box.Color, SpeedText = box.SpeedKph is { } kph ? SpeedUnits.Format(kph, speedUnit) : null,
+                    PersonId = showFaces ? box.PersonId : null,
+                    PersonName = showFaces ? box.PersonName : null,
+                    FaceX = showFaces ? box.FaceX : null, FaceY = showFaces ? box.FaceY : null,
+                    FaceW = showFaces ? box.FaceW : null, FaceH = showFaces ? box.FaceH : null,
                 });
             }
 

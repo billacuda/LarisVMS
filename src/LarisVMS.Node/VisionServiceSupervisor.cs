@@ -59,6 +59,13 @@ public sealed class VisionServiceSupervisor(string nodeInstallDirectory, string 
     private bool? _startedEnableTensorRt;
     private string? _backendOverride;
     private string? _startedBackendOverride;
+    // AI accelerator modules: which device runs object detection when it isn't ONNX Runtime
+    // ("edgetpu"/"hailo"/"rknn", null = ONNX Runtime), and the OpenVINO device ("NPU" for the Intel
+    // NPU, null = the Vision Service's own default). Both are read once at child startup.
+    private string? _detectorDevice;
+    private string? _startedDetectorDevice;
+    private string? _openVinoDevice;
+    private string? _startedOpenVinoDevice;
     private readonly HttpClient _http = new() { BaseAddress = new Uri($"http://127.0.0.1:{Port}/"), Timeout = TimeSpan.FromSeconds(5) };
 
     // Windows job object holding the child, created once and deliberately never closed for the
@@ -132,6 +139,8 @@ public sealed class VisionServiceSupervisor(string nodeInstallDirectory, string 
         psi.EnvironmentVariables["Vision__PreferredAccelerator"] = _preferredAccelerator;
         if (_enableTensorRt) psi.EnvironmentVariables["Vision__EnableTensorRt"] = "true";
         if (!string.IsNullOrWhiteSpace(_backendOverride)) psi.EnvironmentVariables["Vision__Backend"] = _backendOverride;
+        if (!string.IsNullOrWhiteSpace(_detectorDevice)) psi.EnvironmentVariables["Vision__DetectorDevice"] = _detectorDevice;
+        if (!string.IsNullOrWhiteSpace(_openVinoDevice)) psi.EnvironmentVariables["Vision__OpenVinoDeviceType"] = _openVinoDevice;
         // Linux's loader reads LD_LIBRARY_PATH once, at process start, so the native libraries the
         // backends need are put on it here (on Windows the Vision Service steers DLL loading itself,
         // through PATH and a DllImport resolver). The child dying with the node is systemd's job there
@@ -155,6 +164,8 @@ public sealed class VisionServiceSupervisor(string nodeInstallDirectory, string 
         _startedAccelerator = _preferredAccelerator;
         _startedEnableTensorRt = _enableTensorRt;
         _startedBackendOverride = _backendOverride;
+        _startedDetectorDevice = _detectorDevice;
+        _startedOpenVinoDevice = _openVinoDevice;
         logger.LogInformation("Started LarisVMS.Vision.Service (PID {Pid}) on port {Port}, preferred accelerator {Accelerator}.",
             process.Id, Port, _preferredAccelerator);
     }
@@ -241,6 +252,39 @@ public sealed class VisionServiceSupervisor(string nodeInstallDirectory, string 
         }
     }
 
+    /// <summary>Which AI accelerator module runs object detection (<c>Vision__DetectorDevice</c>:
+    /// "edgetpu", "hailo" or "rknn"), or null for ONNX Runtime. Same restart-on-change shape as the
+    /// other setters here.</summary>
+    public void SetDetectorDevice(string? device)
+    {
+        var normalized = string.IsNullOrWhiteSpace(device) ? null : device.Trim().ToLowerInvariant();
+        if (normalized == _detectorDevice) return;
+
+        _detectorDevice = normalized;
+        if (_process is { HasExited: false } && _startedDetectorDevice != normalized)
+        {
+            logger.LogInformation("Detector device changed from {Old} to {New} — restarting LarisVMS.Vision.Service.",
+                _startedDetectorDevice ?? "(ONNX Runtime)", normalized ?? "(ONNX Runtime)");
+            Stop();
+        }
+    }
+
+    /// <summary>The OpenVINO device (<c>Vision__OpenVinoDeviceType</c>): "NPU" for the Intel NPU, null
+    /// for the Vision Service's default (GPU). Same restart-on-change shape as the other setters.</summary>
+    public void SetOpenVinoDevice(string? device)
+    {
+        var normalized = string.IsNullOrWhiteSpace(device) ? null : device.Trim().ToUpperInvariant();
+        if (normalized == _openVinoDevice) return;
+
+        _openVinoDevice = normalized;
+        if (_process is { HasExited: false } && _startedOpenVinoDevice != normalized)
+        {
+            logger.LogInformation("OpenVINO device changed from {Old} to {New} — restarting LarisVMS.Vision.Service.",
+                _startedOpenVinoDevice ?? "(default)", normalized ?? "(default)");
+            Stop();
+        }
+    }
+
     /// <summary>Sets the log level a future child starts with, and — if one is running now — pushes
     /// it to that child's own <c>/log-level</c> endpoint (best effort; a failed push just means the
     /// child keeps its old level until the next restart).</summary>
@@ -264,7 +308,9 @@ public sealed class VisionServiceSupervisor(string nodeInstallDirectory, string 
                 ? n.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToList()
                 : [];
             var needsAttention = root.TryGetProperty("needsAttention", out var a) && a.ValueKind == System.Text.Json.JsonValueKind.True;
-            var backend = new NodeVisionBackendDto(Text("requestedAccelerator"), Text("effectiveExecutionProvider"), needsAttention, notes);
+            var detectorDevice = Text("detectorDevice");
+            var backend = new NodeVisionBackendDto(Text("requestedAccelerator"), Text("effectiveExecutionProvider"), needsAttention, notes,
+                detectorDevice.Length > 0 ? detectorDevice : null);
 
             var warning = needsAttention ? $"{backend.Provider}: {string.Join(" ", notes)}" : null;
             if (warning is not null && warning != _lastBackendWarning)

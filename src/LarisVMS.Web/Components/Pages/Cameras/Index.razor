@@ -112,7 +112,10 @@ else
                 @foreach (var c in Cameras)
                 {
                     var staleNodeIds = StaleSegmentNodeIds.GetValueOrDefault(c.Id);
-                    Uri.TryCreate(c.DeviceServiceUri, UriKind.Absolute, out var deviceUri);
+                    // A camera added by RTSP URL has no device service URL: its main stream says whether it's encrypted (rtsps).
+                    Uri.TryCreate(c.IsRtspOnly ? c.Streams.FirstOrDefault(s => s.Role == LarisVMS.Core.Enums.CameraStreamRole.Main)?.RtspUri : c.DeviceServiceUri,
+                        UriKind.Absolute, out var deviceUri);
+                    var encryptedConnection = deviceUri?.Scheme is "https" or "rtsps";
                     var storageUsed = StorageUsedBytes.GetValueOrDefault(c.Id);
                     <tr>
                         <td><input type="checkbox" class="form-check-input camera-select" name="Ids" form="reassignCamerasForm" value="@c.Id"
@@ -137,6 +140,10 @@ else
                         </td>
                         <td>
                             <a href="/Cameras/Edit/@c.Id">@c.Name</a>
+                            @if (c.IsRtspOnly)
+                            {
+                                <span class="badge bg-body-secondary text-body border ms-1" title="@L["cameras.rtspOnlyTitle"]">RTSP</span>
+                            }
                             @if (c.VideoSourceToken is { } channelToken)
                             {
                                 <span class="ms-1" title="@L["cameras.oneLensTitle", new { token = channelToken }]" role="img" aria-label="@L["cameras.oneLensTitle", new { token = channelToken }]">🔀</span>
@@ -157,12 +164,12 @@ else
                             }
                         </td>
                         <td>@c.Host</td>
-                        <td data-filter-value="@(deviceUri?.Scheme == Uri.UriSchemeHttps ? L["common.yes2"].Value : "No")">
+                        <td data-filter-value="@(encryptedConnection ? L["common.yes2"].Value : "No")">
                             @* DeviceServiceUri is stored with its scheme (http:// or https://) — AddAsync/
                                UpdateAsync both validate it as an absolute URI before saving, so parsing it
                                back out here is safe rather than tracking a second, separately-settable
                                "use HTTPS" flag that could drift from what the URL itself actually says. *@
-                            @if (deviceUri?.Scheme == Uri.UriSchemeHttps)
+                            @if (encryptedConnection)
                             {
                                 <span title="@L["cameras.thisCameraDeviceServiceUrl"]">🔒</span>
                             }

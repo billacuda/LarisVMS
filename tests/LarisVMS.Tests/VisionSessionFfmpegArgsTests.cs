@@ -161,6 +161,112 @@ public class VisionSessionFfmpegArgsTests
         Assert.Contains("-copyts", args);
         Assert.EndsWith(",showinfo", args[args.IndexOf("-vf") + 1]);
     }
+
+    // ── Face frames split off the same decode ───────────────────────────────
+
+    private static VisionSessionOptions WithFaces(VisionSessionOptions options) =>
+        // The slot isn't looked at when building args, so a token one saves 66 MB per test.
+        options with { Side = new SideOutputOptions(3840, 2160, 4, new LatestFrameSlot(4)) };
+
+    private const string SideUrl = @"\\.\pipe\larisvms-faces-test";
+
+    [Fact]
+    public void FaceOutput_WithoutAChannelYet_LeavesTheArgsAsTheyWere()
+    {
+        Assert.Equal(VisionSession.BuildFfmpegArgs(Options("cuda", nv12: true)),
+            VisionSession.BuildFfmpegArgs(WithFaces(Options("cuda", nv12: true))));
+    }
+
+    [Fact]
+    public void FaceOutput_Software_SplitsOneDecodeIntoTwoOutputs()
+    {
+        var letterbox = new LetterboxGeometry(ScaledWidth: 640, ScaledHeight: 360, PadLeft: 0, PadTop: 140);
+        var args = VisionSession.BuildFfmpegArgs(WithFaces(Options(letterbox: letterbox, fpsCap: 10)), SideUrl).ToList();
+
+        Assert.DoesNotContain("-vf", args);
+        Assert.Equal(
+            "[0:v]split=2[det][face];" +
+            "[det]scale=640:360,pad=640:640:0:140:color=black,select='isnan(prev_selected_t)+gte(floor(t*10),floor(prev_selected_t*10)+1)',showinfo@det[detout];" +
+            "[face]select='isnan(prev_selected_t)+gte(floor(t*4),floor(prev_selected_t*4)+1)',scale=3840:2160,showinfo@face[faceout]",
+            args[args.IndexOf("-filter_complex") + 1]);
+
+        // Detection to stdout in its own format, then faces as BGRA to the side channel, last.
+        var detMap = args.IndexOf("[detout]");
+        var faceMap = args.IndexOf("[faceout]");
+        Assert.True(detMap > 0 && faceMap > detMap);
+        Assert.Equal("-", args[faceMap - 2]);
+        Assert.Equal("bgra", args[args.IndexOf("-pix_fmt", faceMap) + 1]);
+        Assert.Equal("passthrough", args[args.IndexOf("-fps_mode", faceMap) + 1]);
+        Assert.Equal(SideUrl, args[^1]);
+
+        // The pipe exists before ffmpeg opens it; without -y ffmpeg refuses to "overwrite" it.
+        Assert.InRange(args.IndexOf("-y"), 0, args.IndexOf("-i") - 1);
+    }
+
+    [Fact]
+    public void FaceOutput_Cuda_SelectsBeforeScalingSoOnlyKeptFramesLeaveTheGpu()
+    {
+        var args = VisionSession.BuildFfmpegArgs(WithFaces(Options("cuda", nv12: true)), SideUrl).ToList();
+
+        Assert.Equal(
+            "[0:v]split=2[det][face];" +
+            "[det]scale_cuda=w=640:h=640:format=nv12,hwdownload,format=nv12,showinfo@det[detout];" +
+            "[face]select='isnan(prev_selected_t)+gte(floor(t*4),floor(prev_selected_t*4)+1)'," +
+            "scale_cuda=w=3840:h=2160:format=nv12,hwdownload,format=nv12,showinfo@face[faceout]",
+            args[args.IndexOf("-filter_complex") + 1]);
+        // Detection keeps nv12 for the GPU preprocessing head; faces are always BGRA.
+        Assert.Equal("nv12", args[args.IndexOf("-pix_fmt") + 1]);
+        Assert.Equal("bgra", args[args.LastIndexOf("-pix_fmt") + 1]);
+    }
+}
+
+public class FrameSideChannelTests
+{
+    [Fact]
+    public async Task FramesWrittenToTheUrl_ArriveWhole()
+    {
+        await using var channel = FrameSideChannel.Create(1 << 16);
+        var frame = Enumerable.Range(0, 4096).Select(i => (byte)i).ToArray();
+
+        var writer = Task.Run(async () =>
+        {
+            Stream stream;
+            if (OperatingSystem.IsWindows())
+            {
+                var pipe = new System.IO.Pipes.NamedPipeClientStream(".", channel.Url[@"\\.\pipe\".Length..], System.IO.Pipes.PipeDirection.Out);
+                await pipe.ConnectAsync(5000);
+                stream = pipe;
+            }
+            else
+            {
+                var socket = new System.Net.Sockets.Socket(System.Net.Sockets.AddressFamily.Unix, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Unspecified);
+                await socket.ConnectAsync(new System.Net.Sockets.UnixDomainSocketEndPoint(channel.Url["unix:".Length..]));
+                stream = new System.Net.Sockets.NetworkStream(socket, ownsSocket: true);
+            }
+            await using (stream)
+            {
+                await stream.WriteAsync(frame);
+                await stream.WriteAsync(frame);
+            }
+        });
+
+        var received = await channel.AcceptAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        var buffer = new byte[frame.Length * 2];
+        var read = 0;
+        while (read < buffer.Length && await received.ReadAsync(buffer.AsMemory(read)) is var n and > 0) read += n;
+        await writer;
+
+        Assert.Equal(buffer.Length, read);
+        Assert.Equal(frame, buffer[..frame.Length]);
+        Assert.Equal(frame, buffer[frame.Length..]);
+    }
+
+    [Fact]
+    public async Task NobodyConnecting_TimesOut()
+    {
+        await using var channel = FrameSideChannel.Create(1 << 16);
+        await Assert.ThrowsAsync<TimeoutException>(() => channel.AcceptAsync(TimeSpan.FromMilliseconds(100), CancellationToken.None));
+    }
 }
 
 public class FrameArrivalStampsTests
@@ -203,6 +309,46 @@ public class FrameArrivalStampsTests
 
         Assert.Null(await stamps.TakeAsync(0, TimeSpan.FromSeconds(5), CancellationToken.None));
         Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(1), "must not wait for a stamp that will never come");
+    }
+
+    [Fact]
+    public async Task TwoNamedOutputs_KeepTheirOwnCounters()
+    {
+        // Real ffmpeg 9 output for a split graph: each output's showinfo is named, and their lines interleave.
+        static string Line(string name, long n, long pts) =>
+            $"[showinfo@{name} @ 00000237be652600] n:{n,4} pts:{pts,7} pts_time:1.7596e+09 duration:   3600 fmt:bgra";
+        var det = new FrameArrivalStamps("det");
+        var face = new FrameArrivalStamps("face");
+        string[] lines =
+        [
+            "[showinfo@det @ 00000237be652600] config in time_base: 1/90000, frame_rate: 25/1",
+            "[showinfo@face @ 00000237be654780] config in time_base: 1/90000, frame_rate: 25/1",
+            Line("det", 0, ArrivalPts),
+            Line("face", 0, ArrivalPts),
+            Line("det", 1, ArrivalPts + 3600),
+            Line("det", 2, ArrivalPts + 7200),
+            Line("face", 1, ArrivalPts + 7200),
+        ];
+        foreach (var line in lines)
+        {
+            Assert.True(FrameArrivalStamps.IsShowinfoLine(line));
+            Assert.True(det.TryParseLine(line) ^ face.TryParseLine(line), line);
+        }
+
+        var wait = TimeSpan.FromMilliseconds(20);
+        Assert.NotNull(await det.TakeAsync(0, wait, CancellationToken.None));
+        Assert.NotNull(await det.TakeAsync(1, wait, CancellationToken.None));
+        var detThird = await det.TakeAsync(2, wait, CancellationToken.None);
+        Assert.NotNull(await face.TakeAsync(0, wait, CancellationToken.None));
+        var faceSecond = await face.TakeAsync(1, wait, CancellationToken.None);
+
+        // Face frame 1 is detection frame 2: same arrival time, 80 ms after the first.
+        Assert.NotNull(detThird);
+        Assert.Equal(detThird, faceSecond);
+        Assert.InRange((faceSecond!.Value - Arrival.AddMilliseconds(80)).Duration().TotalMilliseconds, 0, 1);
+
+        // The unnamed parser (one output) takes none of them.
+        Assert.False(new FrameArrivalStamps().TryParseLine(Line("det", 0, ArrivalPts)));
     }
 
     [Fact]

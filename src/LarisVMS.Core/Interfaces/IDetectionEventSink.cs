@@ -20,6 +20,20 @@ public record DetectionEvent(long SpanId, Guid CameraId, string Category, string
 /// server motion zone that saw it; null for camera-pushed motion.</summary>
 public record MotionEvent(long SpanId, Guid CameraId, Guid? ZoneId, DateTime StartUtc, DateTime EndUtc);
 
+/// <summary>A face as NodeService just recorded or updated it, for grouping and face alerts. Sent
+/// on every report that changes it. NodePersonId / NodeMatchScore are the node's live match;
+/// UnknownConfirmed means the node recognized it three times (or the person left) and matched nobody.
+/// ObjectX..H is the person's own box, for zone filters.</summary>
+public record FaceObservation(long FaceId, Guid CameraId, long? SpanId, int TrackId, DateTime AtUtc,
+    Guid? NodePersonId, double? NodeMatchScore, bool UnknownConfirmed, bool HasEmbedding,
+    double? ObjectX, double? ObjectY, double? ObjectW, double? ObjectH);
+
+/// <summary>Where NodeService hands each recorded face (FaceClusteringService). Must not block.</summary>
+public interface IFaceEventSink
+{
+    void Publish(FaceObservation face);
+}
+
 /// <summary>Where NodeService hands each recorded AI detection and motion span for real-time
 /// processing (detection and motion alerts). Must not block: implementations queue and return.</summary>
 public interface IDetectionEventSink

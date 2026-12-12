@@ -29,4 +29,18 @@ public interface IActivityService
     /// camera doesn't exist or isn't accessible.</summary>
     Task<SceneHeatDto?> GetSceneHeatAsync(Guid cameraId, IReadOnlySet<Guid>? accessible, string? range, string? source,
         IReadOnlyList<string>? categories, int? fromHour, int? toHour, CancellationToken ct = default);
+
+    /// <summary>Faces: the event heatmap for only these named people — one event type per person,
+    /// from PersonActivityHourly plus the hours since its last rollup. Callers check Faces.View.</summary>
+    Task<ActivityHeatmapDto?> GetPersonHeatmapAsync(Guid? cameraId, IReadOnlySet<Guid>? accessible, string? range, string? view,
+        IReadOnlyCollection<Guid> personIds, CancellationToken ct = default);
+
+    /// <summary>Faces: the scene heatmap of where these named people walked.</summary>
+    Task<SceneHeatDto?> GetPersonSceneHeatAsync(Guid cameraId, IReadOnlySet<Guid>? accessible, string? range,
+        IReadOnlyCollection<Guid> personIds, int? fromHour, int? toHour, CancellationToken ct = default);
+
+    /// <summary>Faces: the actual paths these named people walked on this camera (while the footage is
+    /// kept), newest first, at most <paramref name="max"/>.</summary>
+    Task<PersonPathsDto?> GetPersonPathsAsync(Guid cameraId, IReadOnlySet<Guid>? accessible, string? range,
+        IReadOnlyCollection<Guid> personIds, int? fromHour, int? toHour, int max, CancellationToken ct = default);
 }

@@ -19,6 +19,7 @@ window.larisvmsViewPlay = (function () {
     var DETECTION_SHOW_PATH_KEY = 'liveDetectionShowPath';
     var DETECTION_SHOW_SPEED_KEY = 'liveDetectionShowSpeed';
     var DETECTION_SHOW_COLOR_KEY = 'liveDetectionShowColor';
+    var DETECTION_SHOW_NAMES_KEY = 'liveDetectionShowNames';
     var phoneQuery = window.matchMedia('(max-width: 767.98px)');
     // A phone held sideways is wider than the phone breakpoint but only ~400px tall, so it used to
     // fall through to the desktop grid — 12 columns squeezed into ~840px (≈70px each) while rows
@@ -61,6 +62,8 @@ window.larisvmsViewPlay = (function () {
     // On by default: labels showed speed and color before these switches existed.
     var showSpeedDetections = true;
     var showColorDetections = true;
+    // Names of recognized people (only offered to viewers allowed to see them).
+    var showNameDetections = true;
 
     // Playback-toggle is single-cell-at-a-time, same as the flat Live grid this was ported from —
     // switching a second cell into playback mode reverts whichever cell was previously toggled back
@@ -437,6 +440,7 @@ window.larisvmsViewPlay = (function () {
         detectionOverlay.setShowPath(showPathDetections);
         detectionOverlay.setShowSpeed(showSpeedDetections);
         detectionOverlay.setShowColor(showColorDetections);
+        detectionOverlay.setShowNames(showNameDetections);
         if (typeof opts.pathLingerSeconds === 'number') detectionOverlay.setPathLinger(opts.pathLingerSeconds * 1000);
         if (typeof opts.pathDissolveSeconds === 'number') detectionOverlay.setPathDissolve(opts.pathDissolveSeconds * 1000);
         detectionOverlays[cell.id] = detectionOverlay;
@@ -771,6 +775,7 @@ window.larisvmsViewPlay = (function () {
         var pathCb = o.detectionShowPathId && document.getElementById(o.detectionShowPathId);
         var speedCb = o.detectionShowSpeedId && document.getElementById(o.detectionShowSpeedId);
         var colorCb = o.detectionShowColorId && document.getElementById(o.detectionShowColorId);
+        var namesCb = o.detectionShowNamesId && document.getElementById(o.detectionShowNamesId);
         if (!movingCb || !idleCb) return;
 
         function apply() {
@@ -781,6 +786,7 @@ window.larisvmsViewPlay = (function () {
                 detectionOverlays[id].setShowPath(showPathDetections);
                 detectionOverlays[id].setShowSpeed(showSpeedDetections);
                 detectionOverlays[id].setShowColor(showColorDetections);
+                detectionOverlays[id].setShowNames(showNameDetections);
             });
         }
 
@@ -799,7 +805,8 @@ window.larisvmsViewPlay = (function () {
             }
             // Speed and Color label boxes too, like Confidence.
             var anyBoxes = showMovingDetections || showIdleDetections;
-            [[speedCb, larisvmsI18n.t('js.viewPlay.showSpeed')], [colorCb, larisvmsI18n.t('js.viewPlay.showColor')]].forEach(function (pair) {
+            [[speedCb, larisvmsI18n.t('js.viewPlay.showSpeed')], [colorCb, larisvmsI18n.t('js.viewPlay.showColor')],
+                [namesCb, larisvmsI18n.t('js.viewPlay.showNames')]].forEach(function (pair) {
                 if (!pair[0]) return;
                 pair[0].disabled = !anyBoxes;
                 pair[0].title = anyBoxes ? pair[1] : larisvmsI18n.t('js.viewPlay.turnOnMovingOrIdle');
@@ -851,6 +858,13 @@ window.larisvmsViewPlay = (function () {
                 apply();
             });
         }
+        if (namesCb) {
+            namesCb.addEventListener('change', function () {
+                showNameDetections = namesCb.checked;
+                window.larisvmsPreferences.set(DETECTION_SHOW_NAMES_KEY, showNameDetections);
+                apply();
+            });
+        }
 
         // Preferences load asynchronously (one GET on page load, shared across every script on the
         // page — see user-preferences.js's own doc comment); render() has already run by the time
@@ -865,12 +879,14 @@ window.larisvmsViewPlay = (function () {
             showPathDetections = window.larisvmsPreferences.get(DETECTION_SHOW_PATH_KEY, 'false') === 'true';
             showSpeedDetections = window.larisvmsPreferences.get(DETECTION_SHOW_SPEED_KEY, 'true') === 'true';
             showColorDetections = window.larisvmsPreferences.get(DETECTION_SHOW_COLOR_KEY, 'true') === 'true';
+            showNameDetections = window.larisvmsPreferences.get(DETECTION_SHOW_NAMES_KEY, 'true') === 'true';
             movingCb.checked = showMovingDetections;
             idleCb.checked = showIdleDetections;
             if (confidenceCb) confidenceCb.checked = showConfidenceDetections;
             if (pathCb) pathCb.checked = showPathDetections;
             if (speedCb) speedCb.checked = showSpeedDetections;
             if (colorCb) colorCb.checked = showColorDetections;
+            if (namesCb) namesCb.checked = showNameDetections;
             syncConfidenceEnabled();
             apply();
         });

@@ -32,14 +32,15 @@ jobs:
         with:
           node-version: '24'
 
-      # No package.json: the linter and its rules are pinned here (eslint.config.mjs uses them).
+      # No package.json: the linter and its rules are chosen here by major version (eslint.config.mjs
+      # uses them), so each run gets their latest fixes.
       - name: Install ESLint
         run: >
           npm install --no-save --no-audit --no-fund
-          eslint@10.13.0
-          eslint-plugin-security@4.2.0
-          eslint-plugin-no-unsanitized@4.1.5
-          @microsoft/eslint-formatter-sarif@3.1.0
+          eslint@10
+          eslint-plugin-security@4
+          eslint-plugin-no-unsanitized@4
+          @microsoft/eslint-formatter-sarif@3
 
       # Findings exit non-zero; the upload below still runs so they reach code scanning.
       # Lines marked "eslint-disable-next-line ... -- reviewed: ..." were checked by hand; leave

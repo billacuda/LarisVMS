@@ -50,6 +50,8 @@ Un ruolo è un insieme di autorizzazioni con un nome, gestito in **Impostazioni 
 
 **Avvia e interrompi la registrazione manuale** controlla il pulsante di registrazione sui riquadri dal vivo. Richiede anche l’accesso **Registrazione** alle telecamere qui sotto.
 
+**See recognized people** (Faces.View) mostra la pagina Persone, i nomi sulle istantanee e sul video dal vivo, le persone nella pagina Attività e gli avvisi sui volti. **Name, merge, split, and delete people** (Faces.Edit) permette di modificarle. System Admin e Security Manager le hanno entrambe, e Investigator/Auditor ha la prima. I volti seguono comunque l’accesso alle telecamere: ognuno vede solo i volti delle telecamere che può riprodurre. Vedere [volti](/Help/ai-detection#faces).
+
 ## Accesso alle telecamere
 
 **Impostazioni → Accesso alle telecamere** decide quali telecamere ogni ruolo può usare: ogni telecamera, un gruppo o singole telecamere, separatamente per Vedere, Riproduzione, Esportazione, PTZ, Parla (audio bidirezionale), Configura e Registra (registrazione manuale). Un ruolo **senza concessioni non ha telecamere**; il Super Admin ha sempre ogni telecamera. L’esportazione non va mai oltre la riproduzione. L’aggiornamento da una versione in cui i ruoli senza concessioni potevano usare ogni telecamera aggiunge una concessione «tutte le telecamere» per mantenere invariato l’accesso di ogni ruolo e utente.

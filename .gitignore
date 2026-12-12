@@ -84,3 +84,6 @@ PLANS.local.md
 # MediaMTX writes these on its first TLS start; never commit the private key.
 tools/demo-site/auto.key
 tools/demo-site/auto.crt
+
+# tools/build-tflite-c.sh works here (TensorFlow checkout + build); only its output in third_party/ is committed.
+.build/

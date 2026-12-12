@@ -1,0 +1,328 @@
+@page "/People/unassigned"
+@page "/People/{PersonId:guid}"
+@attribute [Authorize("Faces.View")]
+@using System.Security.Claims
+@using LarisVMS.Core
+@using LarisVMS.Core.Dtos
+@using LarisVMS.Core.Entities
+@using LarisVMS.Core.Interfaces
+@inject IFaceService FaceService
+@inject ICameraService CameraService
+@inject ICameraAccessService CameraAccess
+@inject Microsoft.AspNetCore.Authorization.IAuthorizationService AuthorizationService
+@inject NavigationManager Nav
+
+<PageTitle>@Title - @AppName</PageTitle>
+
+<p class="small mb-1"><a href="/People">← @L["nav.people"]</a></p>
+
+@if (NotFound)
+{
+    <h1>@L["people.notFound"]</h1>
+}
+else
+{
+<div>
+@if (StatusText is { } status)
+{
+    <div class="alert @(StatusIsError ? "alert-warning" : "alert-success") py-2" role="status">@status</div>
+}
+
+<div class="d-flex flex-wrap align-items-start gap-3 mb-3">
+    @if (Person is { } person)
+    {
+        <img src="/people/@person.Id/cover" alt="" width="96" height="96" class="rounded object-fit-cover" style="background: var(--bs-secondary-bg);" />
+        <div class="flex-grow-1">
+            <h1 class="mb-1 @(person.Name is null ? "fst-italic text-muted" : "")">@Title</h1>
+            <div class="small text-muted">
+                @L.Plural("people.faceCount", Stats.Total)
+                @if (Stats.FirstSeenUtc is { } first && Stats.LastSeenUtc is { } last)
+                {
+                    <span> · @L["people.firstSeen"] <time datetime="@first.ToUtcIso()" data-local="g">@first.ToLocalTime().ToString("g")</time></span>
+                    <span> · @L["people.lastSeen"] <time datetime="@last.ToUtcIso()" data-local="g">@last.ToLocalTime().ToString("g")</time></span>
+                }
+                @if (person.IsHidden) { <span class="badge bg-secondary ms-1">@L["people.hidden"]</span> }
+            </div>
+            @if (CanEdit)
+            {
+                <div class="d-flex flex-wrap gap-2 mt-2">
+                    <form method="post" action="/people/@person.Id/rename" class="d-flex gap-1">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="returnUrl" value="@SelfUrl" />
+                        <input type="text" name="name" value="@person.Name" maxlength="100" class="form-control form-control-sm" style="max-width: 14rem;"
+                               placeholder="@L["people.namePlaceholder"]" aria-label="@L["people.name"]" />
+                        <button type="submit" class="btn btn-sm btn-primary">@L["people.saveName"]</button>
+                    </form>
+                    <form method="post" action="/people/@person.Id/hide">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="returnUrl" value="@SelfUrl" />
+                        <input type="hidden" name="hidden" value="@((!person.IsHidden).ToString())" />
+                        <button type="submit" class="btn btn-sm btn-outline-secondary">@(person.IsHidden ? L["people.unhide"] : L["people.hide"])</button>
+                    </form>
+                    <form method="post" action="/people/@person.Id/delete" data-confirm="@L["people.deleteConfirm"]">
+                        <AntiforgeryToken />
+                        <button type="submit" class="btn btn-sm btn-outline-danger">@L["people.delete"]</button>
+                    </form>
+                </div>
+                <div class="d-flex flex-wrap gap-2 mt-2">
+                    @if (OtherPeople.Count > 0)
+                    {
+                        <form method="post" action="/people/merge" class="d-flex gap-1 align-items-center">
+                            <AntiforgeryToken />
+                            <input type="hidden" name="keepId" value="@person.Id" />
+                            <label class="small text-nowrap" for="mergeInto">@L["people.mergeIntoThis"]</label>
+                            <select id="mergeInto" name="mergeIds" class="form-select form-select-sm" style="max-width: 14rem;">
+                                @foreach (var p in OtherPeople)
+                                {
+                                    <option value="@p.Id">@(p.Name ?? L["people.unnamedWithCount", new { count = p.FaceCount }].Value)</option>
+                                }
+                            </select>
+                            <button type="submit" class="btn btn-sm btn-outline-primary">@L["people.merge"]</button>
+                        </form>
+                    }
+                    <form method="post" action="/people/enroll" enctype="multipart/form-data" class="d-flex gap-1 align-items-center">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="personId" value="@person.Id" />
+                        <label class="small text-nowrap" for="addPhoto">@L["people.addPhoto"]</label>
+                        <input type="file" id="addPhoto" name="file" accept="image/*" class="form-control form-control-sm" style="max-width: 16rem;" required />
+                        <button type="submit" class="btn btn-sm btn-outline-secondary">@L["people.enroll"]</button>
+                    </form>
+                </div>
+                @* Collapsed by default, and lazy images, so the snapshots only load once it's opened. *@
+                <details class="mt-2">
+                    <summary class="small">@L["people.changePhotoFromSnapshot"]</summary>
+                    @if (Snapshots.Count == 0)
+                    {
+                        <p class="small text-muted mt-2 mb-0">@L["people.noSnapshots"]</p>
+                    }
+                    else
+                    {
+                        <p class="small text-muted mt-2 mb-2">@L["people.pickSnapshotHint"]</p>
+                        <div class="person-cover-picker">
+                            @foreach (var s in Snapshots)
+                            {
+                                var isCurrent = person.CoverFaceId == s.FaceId;
+                                <form method="post" action="/people/@person.Id/cover">
+                                    <AntiforgeryToken />
+                                    <input type="hidden" name="faceId" value="@s.FaceId" />
+                                    <input type="hidden" name="returnUrl" value="@SelfUrl" />
+                                    <button type="submit" class="@(isCurrent ? "current" : null)" aria-pressed="@(isCurrent ? "true" : "false")">
+                                        @* The snapshot needs Playback.View; without it, the face itself still shows. *@
+                                        <img src="/snapshot-image/@s.CameraId/@s.SpanId" alt="" loading="lazy" data-on-error="hide-show-next" />
+                                        <img src="/faces/@s.FaceId/thumbnail" alt="" loading="lazy" class="d-none" style="object-fit: cover;" />
+                                        <span class="d-block small text-muted px-1 text-truncate">
+                                            @if (isCurrent) { <span class="badge bg-success me-1">@L["people.currentCover"]</span> }
+                                            <time datetime="@s.AtUtc.ToUtcIso()" data-local="g">@s.AtUtc.ToLocalTime().ToString("g")</time>
+                                        </span>
+                                    </button>
+                                </form>
+                            }
+                        </div>
+                    }
+                </details>
+            }
+        </div>
+    }
+    else
+    {
+        <div>
+            <h1 class="mb-1">@Title</h1>
+            <p class="small text-muted mb-0">@L["people.ungroupedHint"]</p>
+        </div>
+    }
+</div>
+
+<form method="get" class="row g-2 mb-3" action="@BaseUrl">
+    <div class="col-md-3">
+        <select name="cameraId" class="form-select form-select-sm" aria-label="@L["people.camera"]">
+            <option value="">@L["people.allCameras"]</option>
+            @foreach (var c in Cameras)
+            {
+                <option value="@c.Id" selected="@(CameraId == c.Id)">@c.Name</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-2"><input type="date" name="from" value="@From" class="form-control form-control-sm" aria-label="@L["people.from"]" /></div>
+    <div class="col-md-2"><input type="date" name="to" value="@To" class="form-control form-control-sm" aria-label="@L["people.to"]" /></div>
+    <div class="col-md-1"><button type="submit" class="btn btn-sm btn-primary w-100">@L["common.filter"]</button></div>
+    <div class="col-md-1"><a href="@BaseUrl" class="btn btn-sm btn-outline-secondary w-100">@L["common.clear"]</a></div>
+</form>
+
+@if (Person is not null && Stats.Total > 0)
+{
+    <div class="row g-3 mb-3">
+        <div class="col-lg-8">
+            <div class="card h-100">
+                <div class="card-header small fw-semibold">@L["people.whenSeen"]</div>
+                <div class="card-body">
+                    @* Drawn by the browser from UTC times, so the hours are the viewer's own. *@
+                    <div id="personHeatmap" data-times="@string.Join(',', Stats.TimesUtc.Select(t => new DateTimeOffset(t).ToUnixTimeSeconds()))"
+                         data-days="@string.Join('|', DayNames)" class="person-heatmap small"></div>
+                    @if (Stats.TimesUtc.Count < Stats.Total)
+                    {
+                        <div class="form-text">@L["people.heatmapNewest", new { count = Stats.TimesUtc.Count }]</div>
+                    }
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-4">
+            <div class="card h-100">
+                <div class="card-header small fw-semibold">@L["people.whereSeen"]</div>
+                <ul class="list-group list-group-flush small">
+                    @foreach (var c in Stats.Cameras)
+                    {
+                        <li class="list-group-item d-flex justify-content-between">
+                            <a href="@($"{BaseUrl}?cameraId={c.CameraId}")">@(string.IsNullOrEmpty(c.CameraName) ? L["common.deletedCamera"].Value : c.CameraName)</a>
+                            <span class="badge bg-secondary">@c.Count</span>
+                        </li>
+                    }
+                </ul>
+            </div>
+        </div>
+    </div>
+}
+
+@if (Faces.Items.Count == 0)
+{
+    <p class="text-muted">@L["people.noFaces"]</p>
+}
+else
+{
+    <form method="post" id="facesForm">
+        <AntiforgeryToken />
+        <input type="hidden" name="returnUrl" value="@SelfUrl" />
+        @if (CanEdit)
+        {
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2 small">
+                <span>@L["people.tickedFaces"]</span>
+                <select name="targetPersonId" class="form-select form-select-sm" style="max-width: 16rem;" aria-label="@L["people.moveTo"]">
+                    <option value="">@L["people.newPerson"]</option>
+                    @foreach (var p in OtherPeople)
+                    {
+                        <option value="@p.Id">@(p.Name ?? L["people.unnamedWithCount", new { count = p.FaceCount }].Value)</option>
+                    }
+                </select>
+                <button type="submit" formaction="/people/faces/move" class="btn btn-sm btn-outline-primary">@L["people.move"]</button>
+                @if (Person is not null)
+                {
+                    <button type="submit" formaction="/people/faces/reject" class="btn btn-sm btn-outline-danger"
+                            data-confirm="@L["people.notThisPersonConfirm"]">@L["people.notThisPerson"]</button>
+                }
+            </div>
+        }
+        <PaginationControls Model="@(new PaginationViewModel(CurrentPage, TotalPages, PageUrl, CssClass: "mb-2"))" />
+        <div class="row row-cols-2 row-cols-sm-3 row-cols-md-4 row-cols-lg-6 g-2">
+            @foreach (var f in Faces.Items)
+            {
+                <div class="col">
+                    <div class="card h-100" title="@L["people.clarity", new { percent = Math.Round(f.Quality * 100) }]">
+                        <a href="/Playback?cameraId=@f.CameraId&atUtc=@Uri.EscapeDataString(f.AtUtc.AddSeconds(-3).ToString("o"))" title="@L["people.playAtThisTime"]">
+                            <img src="/faces/@f.Id/thumbnail" alt="" loading="lazy" class="card-img-top" style="aspect-ratio: 1; object-fit: cover; background: var(--bs-secondary-bg);" />
+                        </a>
+                        <div class="card-body p-1 small">
+                            <div class="d-flex align-items-center gap-1">
+                                @if (CanEdit)
+                                {
+                                    <input type="checkbox" class="form-check-input mt-0" name="faceIds" value="@f.Id" aria-label="@L["people.selectFace"]" />
+                                }
+                                <span class="text-truncate" title="@f.CameraName">@f.CameraName</span>
+                            </div>
+                            <div class="text-muted"><time datetime="@f.AtUtc.ToUtcIso()" data-local="g">@f.AtUtc.ToLocalTime().ToString("g")</time></div>
+                            <div class="d-flex flex-wrap gap-1 mt-1">
+                                @if (f.Manual) { <span class="badge bg-light text-dark border" title="@L["people.placedByHand"]">✋</span> }
+                                @if (!f.HasEmbedding) { <span class="badge bg-light text-dark border" title="@L["people.tooSmall"]">🔍</span> }
+                                @if (f.MatchScore is { } score) { <span class="badge bg-light text-dark border" title="@L["people.similarity"]">@Math.Round(score * 100)%</span> }
+                                @if (CanEdit && Person is not null)
+                                {
+                                    <button type="submit" formaction="/people/@Person.Id/cover" name="faceId" value="@f.Id" class="btn btn-link btn-sm p-0 small">@L["people.useAsCover"]</button>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+        <PaginationControls Model="@(new PaginationViewModel(CurrentPage, TotalPages, PageUrl))" />
+    </form>
+}
+</div>
+}
+
+<SectionContent SectionName="PageScripts">
+    <PageScript Src="/js/person-heatmap.js" />
+</SectionContent>
+
+@code {
+    private const int PageSize = 60;
+
+    [CascadingParameter(Name = "AppName")] private string? AppName { get; set; }
+    [CascadingParameter] private Task<AuthenticationState>? AuthenticationStateTask { get; set; }
+    [Parameter] public Guid? PersonId { get; set; }
+    [SupplyParameterFromQuery(Name = "cameraId")] private Guid? CameraId { get; set; }
+    [SupplyParameterFromQuery(Name = "from")] private string? From { get; set; }
+    [SupplyParameterFromQuery(Name = "to")] private string? To { get; set; }
+    [SupplyParameterFromQuery(Name = "pageNumber")] private int PageNumber { get; set; }
+    [SupplyParameterFromQuery(Name = "status")] private string? Status { get; set; }
+    [SupplyParameterFromQuery(Name = "error")] private string? Error { get; set; }
+
+    private PersonSummaryDto? Person { get; set; }
+    private bool NotFound { get; set; }
+    private bool CanEdit { get; set; }
+    private PersonStatsDto Stats { get; set; } = new(0, null, null, [], []);
+    private FacePage Faces { get; set; } = new([], 0);
+    private List<Camera> Cameras { get; set; } = [];
+    private List<PersonSummaryDto> OtherPeople { get; set; } = [];
+    private List<PersonSnapshotDto> Snapshots { get; set; } = [];
+    private string? StatusText { get; set; }
+    private bool StatusIsError { get; set; }
+
+    private int CurrentPage => Math.Max(1, PageNumber);
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling(Faces.Total / (double)PageSize));
+    private string BaseUrl => PersonId is { } id ? $"/People/{id}" : "/People/unassigned";
+    private string SelfUrl => PageUrl(CurrentPage);
+    private string Title => Person is null ? L["people.ungroupedFaces"].Value : Person.Name ?? L["people.unnamed"].Value;
+
+    /// <summary>Sunday first, matching JavaScript's Date.getDay().</summary>
+    private static IEnumerable<string> DayNames =>
+        Enumerable.Range(0, 7).Select(d => System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.GetAbbreviatedDayName((DayOfWeek)d));
+
+    private string PageUrl(int p) => $"{BaseUrl}?cameraId={CameraId}&from={From}&to={To}&pageNumber={p}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = AuthenticationStateTask is not null ? (await AuthenticationStateTask).User : new ClaimsPrincipal(new ClaimsIdentity());
+        CanEdit = (await AuthorizationService.AuthorizeAsync(user, "Faces.Edit")).Succeeded;
+        (StatusText, StatusIsError) = PeopleStatus.Describe(Status, Error);
+
+        if (PersonId is { } id)
+        {
+            // A merged-away person's old link lands on the person it became.
+            var resolved = await FaceService.ResolveAsync(id);
+            if (resolved != id)
+            {
+                Nav.NavigateTo($"/People/{resolved}", replace: true);
+                return;
+            }
+            Person = await FaceService.GetPersonAsync(id);
+            if (Person is null) { NotFound = true; return; }
+        }
+
+        var playable = await CameraAccess.GetAccessibleCameraIdsAsync(user, LarisVMS.Core.Enums.CameraAccessActions.Playback);
+        Cameras = (await CameraService.ListAsync()).Where(c => playable is null || playable.Contains(c.Id)).OrderBy(c => c.Name).ToList();
+        IReadOnlyCollection<Guid>? cameraIds = CameraId is { } cid
+            ? (playable is null || playable.Contains(cid) ? [cid] : [])
+            : playable;
+        var fromUtc = LocalDateFilter.StartOfDayUtc(From);
+        var toUtc = LocalDateFilter.EndOfDayUtc(To);
+
+        Faces = await FaceService.GetFacesAsync(new FaceQuery(PersonId, cameraIds, fromUtc, toUtc,
+            (CurrentPage - 1) * PageSize, PageSize, UnassignedOnly: PersonId is null));
+        if (PersonId is { } pid)
+            Stats = await FaceService.GetStatsAsync(pid, cameraIds, fromUtc, toUtc);
+        if (CanEdit)
+            OtherPeople = (await FaceService.ListPeopleAsync(includeHidden: true, includeUnnamed: true, playable))
+                .Where(p => p.Id != PersonId).ToList();
+        if (CanEdit && PersonId is { } coverPid)
+            Snapshots = await FaceService.GetPersonSnapshotsAsync(coverPid, playable, 24);
+    }
+}

@@ -1279,14 +1279,18 @@ public class NodeWorker(NodeApiClient api, string ffmpegPath, string fallbackSto
             // restarts itself if this changed since it started (VisionServiceSupervisor). For the
             // external backend on a GPU-less node this resolution is inert (the HTTP engine never
             // touches ONNX Runtime), so pass "Cpu" purely to hand the child a concrete value.
-            _visionSupervisor.SetPreferredAccelerator((_resolvedAccelerator ?? AiAccelerator.Cpu).ToString());
-            // TensorRt/OpenVino are refinements layered on top of the vendor-based backend choice
-            // above (see AiAccelerator's own doc comment) — reachable only via these two extra env
-            // vars, not the accelerator name itself.
-            _visionSupervisor.SetEnableTensorRt(_resolvedAccelerator == AiAccelerator.TensorRt);
-            _visionSupervisor.SetBackendOverride(_resolvedAccelerator == AiAccelerator.OpenVino ? "openvino" : null);
+            // TensorRt/OpenVino/IntelNpu are refinements layered on top of the vendor-based backend
+            // choice (see AiAccelerator's own doc comment), and the AI accelerator modules
+            // (EdgeTpu/Hailo/Rknn) run detection on their own runtime with faces on an ONNX Runtime
+            // fallback — AccelSelection.LaunchFor maps all of it to the child's env vars.
+            var launch = AccelSelection.LaunchFor(_resolvedAccelerator ?? AiAccelerator.Cpu, _detectedAccelerators);
+            _visionSupervisor.SetPreferredAccelerator(launch.OrtAccelerator.ToString());
+            _visionSupervisor.SetEnableTensorRt(launch.EnableTensorRt);
+            _visionSupervisor.SetBackendOverride(launch.BackendOverride);
+            _visionSupervisor.SetOpenVinoDevice(launch.OpenVinoDevice);
+            _visionSupervisor.SetDetectorDevice(launch.DetectorDevice);
 
-            if (_resolvedAccelerator is AiAccelerator.Nvidia or AiAccelerator.TensorRt)
+            if (launch.OrtAccelerator is AiAccelerator.Nvidia or AiAccelerator.TensorRt)
             {
                 // Pull the big CUDA provider DLL from the server if this NVIDIA node doesn't have it
                 // yet (fire-and-forget; the Vision Service resolves to DirectML until it lands).
@@ -1301,6 +1305,8 @@ public class NodeWorker(NodeApiClient api, string ffmpegPath, string fallbackSto
             _visionSupervisor.EnsureRunning();
             PruneStaleVisionWatches();
             RefreshVisionCameraStatuses();
+            if (config.Cameras.Any(c => c.FaceDetection) && !string.IsNullOrEmpty(config.FaceGalleryVersion))
+                _ = SyncFaceGalleryAsync(config.FaceGalleryVersion, stoppingToken);
         }
         else
         {
@@ -1904,7 +1910,11 @@ public class NodeWorker(NodeApiClient api, string ffmpegPath, string fallbackSto
             // the pipeline measures, so a change restarts it. Redrawing a trap only resets tracking.
             SpeedTrapSignature(camera.SpeedTraps), config.ColorClassification, config.MovingObjects,
             // Detection.IgnoredObjects — per camera; changes what reaches the tracker.
-            camera.IgnoredObjects);
+            camera.IgnoredObjects,
+            // Faces (per camera, plus the global models and match threshold): turning faces on starts a
+            // second, full-resolution capture, so any change restarts the pipeline.
+            camera.FaceDetection, camera.FaceConfidence, camera.FaceMinRecognitionPx, camera.FaceMinClarity,
+            config.FaceDetectorModel, config.FaceEmbedderModel, config.FaceMatchThreshold);
 
         if (_activeVision.TryGetValue(camera.CameraId, out var existing) && existing.ConfigSignature == signature) return; // already watching, unchanged
 
@@ -1949,7 +1959,12 @@ public class NodeWorker(NodeApiClient api, string ffmpegPath, string fallbackSto
             // global. All in `signature` above.
             camera.MovementMode, camera.MovementSensitivity, config.MovingObjects,
             // Detection.IgnoredObjects — per camera; in `signature` above.
-            camera.IgnoredObjects);
+            camera.IgnoredObjects,
+            // Faces — per camera, plus the global models and match threshold; in `signature` above.
+            FaceDetection: camera.FaceDetection, FaceConfidence: camera.FaceConfidence,
+            FaceMinRecognitionPx: camera.FaceMinRecognitionPx,
+            FaceDetectorModel: config.FaceDetectorModel, FaceEmbedderModel: config.FaceEmbedderModel,
+            FaceMatchThreshold: config.FaceMatchThreshold, FaceMinClarity: camera.FaceMinClarity);
 
         // Never stack two starts for the same camera — see _visionStartsInFlight's own comment.
         if (!_visionStartsInFlight.TryAdd(camera.CameraId, 0)) return;
@@ -1969,11 +1984,13 @@ public class NodeWorker(NodeApiClient api, string ffmpegPath, string fallbackSto
     /// doc comment. Intel/AMD still get GPU-accelerated *inference* (whichever execution provider
     /// this Vision Service build was compiled for), just CPU decode until an equivalent verified
     /// hwaccel pairing exists for them.</summary>
-    private static string? AccelToFfmpegHwaccel(AiAccelerator accelerator) => accelerator switch
-    {
-        AiAccelerator.Nvidia or AiAccelerator.TensorRt => "cuda",
-        _ => null
-    };
+    private string? AccelToFfmpegHwaccel(AiAccelerator accelerator) =>
+        // An AI accelerator module decodes no video: decode follows the GPU its faces run on.
+        AccelSelection.LaunchFor(accelerator, _detectedAccelerators).OrtAccelerator switch
+        {
+            AiAccelerator.Nvidia or AiAccelerator.TensorRt => "cuda",
+            _ => null
+        };
 
     private async Task StartVisionWatchAsync(VisionStartCameraRequest request)
     {
@@ -2018,6 +2035,37 @@ public class NodeWorker(NodeApiClient api, string ffmpegPath, string fallbackSto
     /// a reconcile interval, so one more costs nothing. A service that doesn't answer (still starting,
     /// mid-restart) leaves this node's view untouched rather than tearing down watches that are fine.
     /// </summary>
+    private int _faceGallerySyncing;
+
+    /// <summary>Faces: the Vision Service matches faces against the named people the server knows.
+    /// When the server's gallery version differs from the one the Vision Service holds (a person was
+    /// named, merged, or removed; or the Vision Service restarted and has none), fetch the gallery and
+    /// push it. Fire-and-forget like the other Vision Service calls here; one at a time.</summary>
+    private async Task SyncFaceGalleryAsync(string serverVersion, CancellationToken ct)
+    {
+        if (Interlocked.Exchange(ref _faceGallerySyncing, 1) == 1) return;
+        try
+        {
+            var current = await _visionHttp.GetFromJsonAsync<FaceGalleryVersionDto>("/faces/gallery/version", ct);
+            if (current?.Version == serverVersion) return;
+            var gallery = await api.GetFaceGalleryAsync(ct);
+            if (gallery is null) return;
+            var response = await _visionHttp.PostAsJsonAsync("/faces/gallery", gallery, ct);
+            response.EnsureSuccessStatusCode();
+            _logger.LogInformation("Sent the face gallery ({People} named people) to the Vision Service.", gallery.People.Count);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "Could not sync the face gallery to the Vision Service — will try again next reconcile.");
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _faceGallerySyncing, 0);
+        }
+    }
+
+    private sealed record FaceGalleryVersionDto(string? Version);
+
     private void PruneStaleVisionWatches()
     {
         if (_activeVision.IsEmpty) return;
@@ -2156,6 +2204,17 @@ public class NodeWorker(NodeApiClient api, string ffmpegPath, string fallbackSto
             && item.BestBoxX is { } bx && item.BestBoxY is { } by && item.BestBoxW is { } bw && item.BestBoxH is { } bh
             && PrivacyGrid(item.CameraId) is { } grid && PrivacyMaskFilterBuilder.IsMasked(grid, bx + bw / 2, by + bh / 2))
             return;
+
+        // A face inside a privacy area is never kept, whatever the camera's setting: the Vision
+        // Service sees the picture unmasked, and a face is exactly what a mask is there to hide.
+        if (item.Objects is { Count: > 0 } && item.Objects.Any(o => o.Face is not null) && PrivacyGrid(item.CameraId) is { } faceGrid)
+        {
+            item = item with
+            {
+                Objects = [.. item.Objects.Select(o => o.Face is { } f
+                    && PrivacyMaskFilterBuilder.IsMasked(faceGrid, f.X + f.W / 2, f.Y + f.H / 2) ? o with { Face = null } : o)],
+            };
+        }
 
         _pendingMotionSpans.Enqueue(new MotionSpanReportItem(
             item.CameraId, null, item.StartUtc, item.EndUtc, item.Score,

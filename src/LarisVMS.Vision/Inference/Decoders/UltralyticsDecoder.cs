@@ -31,10 +31,22 @@ public sealed class UltralyticsDecoder : IDetectionDecoder
         if (dims.Length != 3)
             throw new DecoderShapeException($"Ultralytics decoder expects a rank-3 output, got rank {dims.Length}.");
 
+        ReadOnlySpan<float> output = outTensor is DenseTensor<float> dense ? dense.Buffer.Span : outTensor.ToArray();
+        return DecodeCore(output, dims[1], dims[2], dims[0], labels, thresholds, profile, batchSlot,
+            netW: profile.NetworkWidth, netH: profile.NetworkHeight);
+    }
+
+    /// <summary>The decode math on a plain float buffer of a rank-3 <c>[B, d1, d2]</c> output — shared by
+    /// the ONNX Runtime path above and the AI accelerator modules (a YOLOv8 Edge TPU export, dequantized).
+    /// <paramref name="netW"/>/<paramref name="netH"/> are what box values are divided by: the input size
+    /// for pixel boxes, 1 for an export whose boxes are already normalized.</summary>
+    public static List<ObjectDetection> DecodeCore(ReadOnlySpan<float> output, int dim1, int dim2, int dim0,
+        IReadOnlyList<string> labels, DecodeThresholds thresholds, InferenceProfile profile, int batchSlot,
+        double netW, double netH)
+    {
+        var dims = new[] { dim0, dim1, dim2 };
         var nc = labels.Count;
         var attrs = 4 + nc;
-        var netW = profile.NetworkWidth;
-        var netH = profile.NetworkHeight;
 
         bool attrMajor;
         int anchors;
@@ -45,7 +57,6 @@ public sealed class UltralyticsDecoder : IDetectionDecoder
                 $"neither output dim matches 4+labelCount ({attrs}); dims were [{dims[0]},{dims[1]},{dims[2]}] " +
                 $"for {nc} labels.");
 
-        ReadOnlySpan<float> output = outTensor is DenseTensor<float> dense ? dense.Buffer.Span : outTensor.ToArray();
         var conf = thresholds.Confidence;
 
         // attribute-major packs [attr][n] (stride `anchors` between attributes, 1 between anchors);
@@ -124,7 +135,7 @@ public sealed class UltralyticsDecoder : IDetectionDecoder
     /// suppression loop, the established LarisVMS-native pattern for a dense-grid head; the shared,
     /// always-class-blind <see cref="Nms"/> class is for whole-frame/sliced dedup, a different use).
     /// Maps surviving candidates to source-frame coordinates via <see cref="InferenceProfile.MapBoxToSource"/>.</summary>
-    private static List<ObjectDetection> SuppressAndMap(
+    internal static List<ObjectDetection> SuppressAndMap(
         List<(double Cx, double Cy, double W, double H, int Class, double Score)> candidates,
         IReadOnlyList<string> labels, DecodeThresholds thresholds, InferenceProfile profile)
     {

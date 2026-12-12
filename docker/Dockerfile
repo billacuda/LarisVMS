@@ -13,8 +13,11 @@
 # and, for the cuda and tensorrt variants, cuda-provider/ (the ONNX Runtime CUDA provider taken from
 # the web .deb, so a container never downloads it).
 
-ARG DEBIAN_IMAGE=debian:13-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
-ARG PYTHON_IMAGE=python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+# Major-version tags, not digests, so each release's images are built on the latest patched base.
+# Debian 13 on purpose: the Intel GPU and Coral packages below are checked against its glibc. Python
+# only fetches the NVIDIA wheels, so any Python 3 does.
+ARG DEBIAN_IMAGE=debian:13-slim
+ARG PYTHON_IMAGE=python:3-slim
 
 # NVIDIA's CUDA, cuDNN, and TensorRT libraries, from their pip wheels: only the .so files are kept.
 # For the base variant this stage leaves an empty folder, so the final COPY works either way.
@@ -83,6 +86,24 @@ RUN set -eux; \
         ldconfig; \
         cd /; \
         rm -rf /tmp/intel /var/lib/apt/lists/*; \
+    fi
+
+# Google Coral Edge TPU runtime (AiAccelerator.EdgeTpu), in every node variant (about 400 KB plus
+# libusb): libedgetpu from feranick's maintained build, 16.0TF2.19.1, matched to the TensorFlow Lite
+# C library the node package ships (tools/build-tflite-c.sh, TensorFlow v2.19.1). Google's own
+# libedgetpu 16.0 is from 2021 and its TFLite ABI doesn't match a current TFLite. To use a Coral,
+# pass the device through (compose.node.yml). Hailo's runtime is proprietary and not in the image:
+# mount the host's (see Help: AI accelerator modules).
+RUN set -eux; \
+    if [ "$KIND" = node ]; then \
+        apt-get update; \
+        cd /tmp; \
+        deb=libedgetpu1-std_16.0tf2.19.1-1.trixie_amd64.deb; \
+        curl -fsSL --retry 3 -O "https://github.com/feranick/libedgetpu/releases/download/16.0TF2.19.1-1/$deb"; \
+        echo "764d1bc680f65440ca1c8aca1d33ce986d7ca652b984ae0fc744d04b2f896e53  $deb" | sha256sum -c -; \
+        apt-get install -y --no-install-recommends "./$deb"; \
+        rm -f "/tmp/$deb"; \
+        rm -rf /var/lib/apt/lists/*; \
     fi
 
 ARG VARIANT=base

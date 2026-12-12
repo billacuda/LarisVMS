@@ -154,6 +154,10 @@ else
                                 <a class="ms-1 text-danger" href="/Help/ai-detection#slow-backend"
                                    title="@($"AI detection is running on {ai.Provider} instead of {ai.Requested}. {string.Join(" ", ai.Notes)}")">⚠️ AI on @ai.Provider</a>
                             }
+                            @if (VisionBackendOf(n) is { DetectorDevice: { } module } aiModule)
+                            {
+                                <span class="ms-1 badge bg-light text-dark border" title="@L["admin.nodes.detectsOnModule", new { module, notes = string.Join(" ", aiModule.Notes) }]">🧠 @module</span>
+                            }
                         </td>
                         <td class="font-monospace">@(n.LastIpAddress ?? "—")</td>
                         @* Encrypted connections from the server (opt-in per node): 🔒 once the node serves its

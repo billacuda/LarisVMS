@@ -85,6 +85,13 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     // ── Object detection ─────────────────────────────────────────────────────
     public DbSet<DetectedObjectCategory> DetectedObjectCategories => Set<DetectedObjectCategory>();
     public DbSet<DetectedObject> DetectedObjects => Set<DetectedObject>();
+    public DbSet<Person> People => Set<Person>();
+    public DbSet<Face> Faces => Set<Face>();
+    public DbSet<PersonReferenceFace> PersonReferenceFaces => Set<PersonReferenceFace>();
+    public DbSet<PersonMergeRedirect> PersonMergeRedirects => Set<PersonMergeRedirect>();
+    public DbSet<AlertRulePerson> AlertRulePeople => Set<AlertRulePerson>();
+    public DbSet<PersonActivityHourly> PersonActivityHourly => Set<PersonActivityHourly>();
+    public DbSet<FaceHeatDirtyHour> FaceHeatDirtyHours => Set<FaceHeatDirtyHour>();
     public DbSet<SpeedTrap> SpeedTraps => Set<SpeedTrap>();
     public DbSet<SpeedHourlyStat> SpeedHourlyStats => Set<SpeedHourlyStat>();
     public DbSet<SceneHeatHourly> SceneHeatHourlies => Set<SceneHeatHourly>();
@@ -398,6 +405,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             e.Property(x => x.Name).HasMaxLength(200).IsRequired();
             e.Property(x => x.Host).HasMaxLength(255).IsRequired();
             e.Property(x => x.DeviceServiceUri).HasMaxLength(500).IsRequired();
+            e.Ignore(x => x.IsRtspOnly);
             e.Property(x => x.Username).HasConversion(encryptedNullable).HasMaxLength(500);
             e.Property(x => x.Password).HasConversion(encryptedNullable).HasMaxLength(500);
             e.Property(x => x.Manufacturer).HasMaxLength(200);
@@ -470,8 +478,9 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             e.Property(x => x.MediaSigningKey).HasConversion(new EncryptedNullableStringConverter()).HasMaxLength(500);
             // Plenty for a JSON array of up to 8 short encoder names (FfmpegCapabilityProber.KnownEncoders) — not a secret, no encryption needed.
             e.Property(x => x.DetectedEncodersJson).HasMaxLength(500);
-            // Plenty for a JSON array of the (at most 4) AiAccelerator names AccelCapabilityProber
-            // can ever report — not a secret, no encryption needed.
+            // Plenty for a JSON array of the (at most 7: three GPU vendors plus four AI accelerator
+            // modules, ~70 characters) AiAccelerator names AccelCapabilityProber can ever report —
+            // not a secret, no encryption needed.
             e.Property(x => x.DetectedAcceleratorsJson).HasMaxLength(200);
             // Failover plan phase 1: direct-to-node client HTTPS endpoint. Only the pfx password is a
             // secret (encrypted, same as MediaSigningKey); a path and an FQDN are not.
@@ -768,6 +777,64 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
                 bySpeedTime.HasFilter("[SpeedKph] IS NOT NULL");
                 bySpeedTimeAllCameras.HasFilter("[SpeedKph] IS NOT NULL");
             }
+        });
+
+        // ── Faces (face detection and recognition) ──────────────────────────────
+        // A Face links to its DetectedObject with ON DELETE SET NULL, not cascade, so it can outlive
+        // its footage when Faces.UnknownRetentionDays asks (the retention sweep deletes the rest).
+        // MotionSpan → DetectedObject → Face is then one cascade/set-null path, and Person → Face the
+        // only other, so SQL Server's single-cascade-path rule holds.
+        builder.Entity<Person>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.EmbeddingModel).HasMaxLength(64);
+            e.Property(x => x.CreatedBy).HasMaxLength(256);
+            e.HasIndex(x => x.Name);
+        });
+        builder.Entity<Face>(e =>
+        {
+            e.Property(x => x.EmbeddingModel).HasMaxLength(64);
+            e.HasOne(x => x.DetectedObject).WithMany()
+                .HasForeignKey(x => x.DetectedObjectId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(x => x.Person).WithMany()
+                .HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => x.DetectedObjectId).IsUnique();
+            e.HasIndex(x => new { x.PersonId, x.AtUtc });
+            e.HasIndex(x => new { x.CameraId, x.AtUtc });
+            e.HasIndex(x => x.MotionSpanId);
+            e.HasIndex(x => x.Clustered);
+            e.HasIndex(x => x.KeepUntilUtc);
+        });
+        builder.Entity<PersonReferenceFace>(e =>
+        {
+            e.Property(x => x.EmbeddingModel).HasMaxLength(64).IsRequired();
+            e.HasOne(x => x.Person).WithMany(p => p.ReferenceFaces)
+                .HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => x.PersonId);
+        });
+        builder.Entity<PersonMergeRedirect>(e =>
+        {
+            e.HasKey(x => x.OldPersonId);
+            e.HasIndex(x => x.NewPersonId);
+        });
+        builder.Entity<AlertRulePerson>(e =>
+        {
+            e.HasKey(x => new { x.AlertRuleId, x.PersonId });
+            e.HasOne(x => x.AlertRule).WithMany(r => r.People)
+                .HasForeignKey(x => x.AlertRuleId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Person).WithMany()
+                .HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => x.PersonId);
+        });
+        builder.Entity<PersonActivityHourly>(e =>
+        {
+            e.HasIndex(x => new { x.CameraId, x.HourUtc, x.PersonId }).IsUnique();
+            e.HasIndex(x => new { x.PersonId, x.HourUtc });
+            e.HasIndex(x => x.HourUtc);
+        });
+        builder.Entity<FaceHeatDirtyHour>(e =>
+        {
+            e.HasIndex(x => new { x.CameraId, x.HourUtc }).IsUnique();
         });
 
         // ── Tamper evidence ─────────────────────────────────────────────────────

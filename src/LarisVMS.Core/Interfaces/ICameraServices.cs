@@ -41,7 +41,18 @@ public interface ICameraService
         // method (a scratch script, a future API) that doesn't pass it keeps every camera's current
         // behavior rather than silently disabling ServerMotion.
         bool serverMotionEnabled = true,
-        CancellationToken ct = default);
+        CancellationToken ct = default,
+        // A camera added by RTSP URL (Camera.IsRtspOnly) only: its stream addresses. Null leaves them
+        // unchanged; a blank subStreamUri with a mainStreamUri removes the Sub stream. Ignored for an
+        // ONVIF camera, whose streams come from its probe.
+        string? mainStreamUri = null, string? subStreamUri = null);
+
+    /// <summary>Checks RTSP stream addresses without saving anything (Cameras/Edit's Test stream):
+    /// a DESCRIBE of each, with the credentials given or, when <paramref name="cameraId"/> is set and
+    /// the host is unchanged, the camera's saved ones. Throws ArgumentException for an address that
+    /// can't be used at all (wrong scheme, sub stream on another host).</summary>
+    Task<IReadOnlyList<(string Role, RtspProbeResult Result)>> TestRtspStreamsAsync(string mainStreamUri, string? subStreamUri,
+        string? username, string? password, Guid? cameraId = null, CancellationToken ct = default);
 
     /// <summary>Replaces a camera's entire group membership with exactly the given set — not an
     /// incremental add/remove, so a caller changing only one group's membership (e.g. Groups.cshtml's
@@ -104,6 +115,13 @@ public interface ICameraService
     /// deletion, and a deleted node never will, so these rows would otherwise stay forever. Removes
     /// the records only — the files, if any survive, are unreachable to LarisVMS. Returns the count.</summary>
     Task<int> ForgetSegmentsOnMissingNodesAsync(CancellationToken ct = default);
+}
+
+/// <summary>An RTSP DESCRIBE of one stream, from the server: whether the address answers, the
+/// credentials work, and which codecs it sends. Needs no ffmpeg.</summary>
+public interface IRtspProbe
+{
+    Task<RtspProbeResult> ProbeAsync(Uri streamUri, string? username, string? password, CancellationToken ct = default);
 }
 
 public interface ICameraGroupService

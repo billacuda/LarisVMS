@@ -89,7 +89,8 @@ namespace LarisVMS.Installer
                 var config = Path.Combine(folder, "appsettings.Production.json");
                 string? json = null;
                 try { if (File.Exists(config)) json = File.ReadAllText(config); }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { session.Log("Could not read " + config + ": " + ex.Message); }
+                catch (UnauthorizedAccessException ex) { MarkDataHidden(session, config + ": " + ex.Message); }
+                catch (IOException ex) { session.Log("Could not read " + config + ": " + ex.Message); }
                 if (json is not null)
                 {
                     var port = Regex.Match(json, "\"HttpsPort\"\\s*:\\s*(\\d+)");
@@ -109,8 +110,22 @@ namespace LarisVMS.Installer
             // (RemoveLegacyInstall) and never recreated it, so browsers couldn't reach the endpoint, and
             // a proxy fell back to the default port. Read before the defaults below so the real port wins.
             if (product.Key == "Node" || product.Key == "Proxy")
+            {
+                // The services limit the data folder to SYSTEM, Administrators, and their own accounts
+                // (LocalDataAcl). The dialogs run as the launching user, and an administrator who didn't
+                // pick "Run as administrator" can't see in: node.config looks missing and the stored
+                // certificate password unreadable. Note it, so the dialogs leave those two checks to the
+                // elevated install step, which reads the folder and validates again (ValidateInstall).
+                try
+                {
+                    if (Directory.Exists(Util.ProgramDataLaris)) Directory.EnumerateFileSystemEntries(Util.ProgramDataLaris).Any();
+                }
+                catch (UnauthorizedAccessException ex) { MarkDataHidden(session, Util.ProgramDataLaris + ": " + ex.Message); }
+                catch (IOException ex) { session.Log("Could not list " + Util.ProgramDataLaris + ": " + ex.Message); }
+
                 LoadEndpointConfig(session, Path.Combine(Util.ProgramDataLaris,
                     product.Key == "Node" ? "client-endpoint.json" : "proxy-endpoint.json"), requireEnabled: product.Key == "Node");
+            }
 
             foreach (var d in product.Defaults) FillIfEmpty(session, d.Key, d.Value);
 
@@ -248,7 +263,9 @@ namespace LarisVMS.Installer
         {
             var product = Product.Get(session["LARIS_PRODUCT"]);
             bool All(string p) => page is null || page == p;
-            var registered = session["ALREADYREGISTERED"] == "1";
+            // An upgrade whose data this process can't read may well be registered already; the
+            // elevated install step can read it and checks again.
+            var registered = session["ALREADYREGISTERED"] == "1" || DataHiddenOnUpgrade(session);
 
             if (All("Server") && product.Key != "Web" && !registered)
             {
@@ -404,6 +421,10 @@ namespace LarisVMS.Installer
                         return null;
                     password = Util.JsonReadString(scope, existingPasswordKey) ?? "";
                 }
+                // The existing config is there but out of this process's reach (see LoadSettings): a
+                // blank password keeps the stored one, which the elevated install step checks.
+                else if (DataHiddenOnUpgrade(session))
+                    return null;
             }
             return Util.CheckPfx(path, password, pathProp, passwordProp,
                 session["LARIS_TEXT_ErrCertNotFound"], session["LARIS_TEXT_ErrCertCantOpen"]);
@@ -434,6 +455,18 @@ namespace LarisVMS.Installer
             if (endpoint.AllowInsecure) FillIfEmpty(session, "CLIENTALLOWINSECURE", "1");
             session.Log("Existing endpoint config found at " + path + ": port " + endpoint.Port + ".");
         }
+
+        /// <summary>Records that LarisVMS's protected data couldn't be read by this process (the
+        /// unelevated dialog phase). LARIS_DATA_HIDDEN isn't Secure, so the elevated install step works
+        /// it out again for itself rather than inheriting it.</summary>
+        private static void MarkDataHidden(Session session, string detail)
+        {
+            session["LARIS_DATA_HIDDEN"] = "1";
+            session.Log("Can't read existing LarisVMS data without elevation (" + detail + "); the install step will check it.");
+        }
+
+        private static bool DataHiddenOnUpgrade(Session session) =>
+            session["LARIS_DATA_HIDDEN"] == "1" && session["LARIS_UPGRADE"] == "1";
 
         private static void FillIfEmpty(Session session, string property, string value)
         {

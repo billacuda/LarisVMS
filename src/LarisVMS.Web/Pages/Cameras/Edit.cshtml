@@ -24,7 +24,11 @@
             }
             <a class="btn btn-outline-secondary" asp-page="Zones" asp-route-id="@Model.Id">@L["cameras.edit.zones"]</a>
             <a class="btn btn-outline-secondary" asp-page="SpeedTraps" asp-route-id="@Model.Id">@L["cameras.edit.speedTraps"]</a>
-            <a class="btn btn-outline-secondary" href="/Cameras/EventTags/@Model.Id">@L["cameras.edit.eventTags"]</a>
+            @if (!Model.IsRtsp)
+            {
+                @* Event tags are made from the camera's ONVIF events, which a camera added by RTSP URL doesn't send. *@
+                <a class="btn btn-outline-secondary" href="/Cameras/EventTags/@Model.Id">@L["cameras.edit.eventTags"]</a>
+            }
             <a class="btn btn-outline-secondary" asp-page="Schedule" asp-route-id="@Model.Id">@L["cameras.edit.schedule"]</a>
             <button type="submit" form="cameraForm" asp-page-handler="Probe" class="btn btn-outline-secondary"
                     title="@L["cameras.edit.reReadThisCameraCapabilities"]"><span aria-hidden="true">🔍</span> @L["cameras.edit.reProbe"]</button>
@@ -108,14 +112,57 @@
     <section class="lv-section">
         <div class="lv-section-head"><h2 class="lv-section-title">@L["cameras.edit.connection"]</h2></div>
         <div class="lv-section-body">
-            <div class="lv-field lv-field-wide">
-                <label class="form-label" asp-for="DeviceServiceUri">@L["cameras.edit.deviceServiceUrl"]</label>
-                <input asp-for="DeviceServiceUri" class="form-control font-monospace" placeholder="http://192.168.1.50/onvif/device_service" required />
-                @if (!Model.IsNew)
-                {
-                    <div class="lv-hint">@L["cameras.edit.changingTheAddressReProbes"]</div>
-                }
-            </div>
+            @if (Model.IsNew)
+            {
+                <fieldset class="lv-field lv-field-wide">
+                    <legend class="form-label">@L["cameras.edit.connectWith"]</legend>
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="radio" asp-for="ConnectionType" id="connectionOnvif" value="Onvif" />
+                        <label class="form-check-label" for="connectionOnvif">@L["cameras.edit.connectOnvif"]</label>
+                    </div>
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="radio" asp-for="ConnectionType" id="connectionRtsp" value="Rtsp" />
+                        <label class="form-check-label" for="connectionRtsp">@L["cameras.edit.connectRtsp"]</label>
+                    </div>
+                    <div class="lv-hint">@L["cameras.edit.connectHint"] <a href="/Help/cameras#adding-a-camera">@L["common.learnMore"]</a></div>
+                </fieldset>
+            }
+            else
+            {
+                <input type="hidden" asp-for="ConnectionType" />
+            }
+            @if (Model.IsNew || !Model.IsRtsp)
+            {
+                <div class="lv-field lv-field-wide" data-show-when="ConnectionType=Onvif">
+                    <label class="form-label" asp-for="DeviceServiceUri">@L["cameras.edit.deviceServiceUrl"]</label>
+                    @* Not `required`: hidden while RTSP URL is chosen, and still posted; the server checks it. *@
+                    <input asp-for="DeviceServiceUri" class="form-control font-monospace" placeholder="http://192.168.1.50/onvif/device_service" />
+                    @if (!Model.IsNew)
+                    {
+                        <div class="lv-hint">@L["cameras.edit.changingTheAddressReProbes"]</div>
+                    }
+                </div>
+            }
+            @if (Model.IsNew || Model.IsRtsp)
+            {
+                <div class="lv-field lv-field-wide" data-show-when="ConnectionType=Rtsp">
+                    <label class="form-label" asp-for="MainStreamUri">@L["cameras.edit.mainStreamUrl"]</label>
+                    <input asp-for="MainStreamUri" class="form-control font-monospace" placeholder="rtsp://192.168.1.50:554/stream1" autocomplete="off" />
+                    <div class="lv-hint">@L["cameras.edit.mainStreamUrlHint"]</div>
+                </div>
+                <div class="lv-field lv-field-wide" data-show-when="ConnectionType=Rtsp">
+                    <label class="form-label" asp-for="SubStreamUri">@L["cameras.edit.subStreamUrl"]</label>
+                    <input asp-for="SubStreamUri" class="form-control font-monospace" placeholder="rtsp://192.168.1.50:554/stream2" autocomplete="off" />
+                    <div class="lv-hint">@L["cameras.edit.subStreamUrlHint"]</div>
+                </div>
+                <div class="lv-field lv-field-wide" data-show-when="ConnectionType=Rtsp">
+                    <div>
+                        <button type="button" class="btn btn-outline-secondary" id="testStreamButton"
+                                data-url="@Url.Page("Edit", "TestStream", new { id = Model.Id })" data-testing="@L["cameras.edit.testStreamTesting"]"><span aria-hidden="true">🧪</span> @L["cameras.edit.testStream"]</button>
+                    </div>
+                    <div id="testStreamResult" class="mt-2 small" role="status" aria-live="polite"></div>
+                </div>
+            }
             <div class="lv-field">
                 <label class="form-label" asp-for="Username">@L["common.username"]</label>
                 <input asp-for="Username" class="form-control" autocomplete="off" />
@@ -397,6 +444,29 @@
                     </div>
                     <div class="lv-hint">@L["cameras.edit.theSmallestBoxMovementThat"]</div>
                 </div>
+                <div class="lv-field" data-show-when="AiDetectionEnabled=true">
+                    <label class="form-label" asp-for="FaceDetectionOverride">@L["cameras.edit.faceDetection"]</label>
+                    <select asp-for="FaceDetectionOverride" class="form-select">
+                        <option value="">@L["common.inheritValue", new { value = (Model.EffectiveFaceDetection ? L["common.onLower"].Value : L["common.offLower"].Value) }]</option>
+                        <option value="True">@L["common.on"]</option>
+                        <option value="False">@L["common.off"]</option>
+                    </select>
+                    <div class="lv-hint">@L["cameras.edit.faceDetectionHint"] <a href="/Help/ai-detection#faces">@L["common.learnMore"]</a></div>
+                </div>
+                <div class="lv-field" data-show-when="AiDetectionEnabled=true">
+                    <label class="form-label" for="faceConfidenceOverrideSlider">@L["cameras.edit.faceConfidence"]</label>
+                    <div class="d-flex align-items-center gap-2">
+                        <div class="form-check form-check-inline mb-0">
+                            <input type="checkbox" class="form-check-input" id="faceConfidenceOverrideToggle" checked="@(Model.FaceConfidenceOverride.HasValue)" />
+                            <label class="form-check-label small" for="faceConfidenceOverrideToggle">@L["cameras.edit.override"]</label>
+                        </div>
+                        <input type="range" name="FaceConfidenceOverride" id="faceConfidenceOverrideSlider" min="0.05" max="0.95" step="0.05" class="form-range"
+                               value="@((Model.FaceConfidenceOverride ?? Model.EffectiveFaceConfidence).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))"
+                               disabled="@(!Model.FaceConfidenceOverride.HasValue)" />
+                        <output class="text-muted small" style="min-width: 2.5em;" id="faceConfidenceOverrideReadout">@Math.Round((Model.FaceConfidenceOverride ?? Model.EffectiveFaceConfidence) * 100)</output>
+                    </div>
+                    <div class="lv-hint">@L["cameras.edit.faceConfidenceHint"]</div>
+                </div>
             </div>
         </section>
 
@@ -466,8 +536,14 @@
                 </p>
             }
 
-            @if (Model.Capabilities is { } cap)
+            @if (Model.IsRtsp)
             {
+                <p class="small mb-3">@L["cameras.edit.rtspOnlyNote"]</p>
+            }
+            @if (Model.Capabilities is not null || Model.IsRtsp)
+            {
+                if (Model.Capabilities is { } cap)
+                {
                 <h3 class="h6">@L["cameras.edit.capabilities"] <span class="text-muted small fw-normal">@L["cameras.edit.probed"] <time datetime="@cap.ProbedAt.ToUtcIso()" data-local="g">@cap.ProbedAt.ToLocalTime().ToString("g")</time></span></h3>
                 <div class="d-flex flex-wrap gap-1 mb-3">
                     @foreach (var (label, has) in new[] {
@@ -478,6 +554,7 @@
                         <span class="badge @(has ? "text-bg-success" : "bg-transparent text-body-secondary border")">@(has ? "✓" : "✗") @label</span>
                     }
                 </div>
+                }
 
                 <h3 class="h6">@L["cameras.edit.streams"]</h3>
                 @if (Model.Streams.Count == 0)
@@ -560,6 +637,43 @@
             wireOverride('iouOverrideToggle', 'iouOverrideSlider', 'iouOverrideReadout', asPercent);
             wireOverride('jitterPixelsOverrideToggle', 'jitterPixelsOverrideSlider', 'jitterPixelsOverrideReadout', asInt);
             wireOverride('maxFpsOverrideToggle', 'maxFpsOverrideSlider', 'maxFpsOverrideReadout', asInt, 'no cap');
+            wireOverride('faceConfidenceOverrideToggle', 'faceConfidenceOverrideSlider', 'faceConfidenceOverrideReadout', asPercent);        })();
+
+        // Test stream: an RTSP DESCRIBE of the addresses typed in, from the server, without saving or
+        // reloading, so the password typed into the form stays there.
+        (function () {
+            var button = document.getElementById('testStreamButton');
+            var result = document.getElementById('testStreamResult');
+            var form = document.getElementById('cameraForm');
+            if (!button || !result || !form) return;
+            button.addEventListener('click', function () {
+                button.disabled = true;
+                result.className = 'mt-2 small text-muted';
+                result.textContent = button.getAttribute('data-testing');
+                fetch(button.getAttribute('data-url'), { method: 'POST', body: new FormData(form), credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+                    .then(function (r) {
+                        // Anything but JSON (a redirect to a sign-in or access-denied page, an error page)
+                        // is named by its status and where it ended up, not shown as a JSON parse error.
+                        var type = r.headers.get('content-type') || '';
+                        if (!r.ok || type.indexOf('json') < 0)
+                            throw new Error(r.status + ' ' + (r.statusText || '') + (r.redirected ? ' → ' + new URL(r.url).pathname : ''));
+                        return r.json();
+                    })
+                    .then(function (data) {
+                        result.className = 'mt-2 small ' + (data.ok ? 'text-success' : 'text-danger');
+                        result.replaceChildren();
+                        (data.messages || []).forEach(function (m) {
+                            var line = document.createElement('div');
+                            line.textContent = (data.ok ? '✓ ' : '✗ ') + m;
+                            result.appendChild(line);
+                        });
+                    })
+                    .catch(function (e) {
+                        result.className = 'mt-2 small text-danger';
+                        result.textContent = e.message;
+                    })
+                    .finally(function () { button.disabled = false; });
+            });
         })();
     </script>
 }

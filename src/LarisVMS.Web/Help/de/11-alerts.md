@@ -33,6 +33,15 @@ Eine Erkennung alarmiert einmal. Bei einer Regel, die mehrere Kameras überwacht
 
 **Bewegung erkannt** löst innerhalb von Sekunden nach Bewegung aus, durch die Bewegungserkennung des Servers oder die eigenen Bewegungsereignisse der Kamera. Wählen Sie eine Kamera, die Kameras eines Knotens oder beliebige Kamera. Bei einer gewählten Kamera beschränkt **Zone** auf eine ihrer **Serverbewegung**-Zonen; lassen Sie es auf **(gesamte Kamera)** für Bewegung irgendwo. Die **Aktiv**-Tage und -Zeiten funktionieren wie bei Erkennungsalarmen. Ein Bewegungsabschnitt alarmiert einmal, und die Wartezeit hält den nächsten zurück.
 
+### Gesichtsalarme
+
+Mit eingeschalteter [Gesichtserkennung](/Help/ai-detection#faces) lösen zwei weitere Arten von Regeln innerhalb von Sekunden aus, wenn jemand ins Bild kommt:
+
+- **Bekannte Person kommt an**: Eine Person, die Sie benannt haben, wird erkannt. Haken Sie die Personen an, für die alarmiert werden soll, eine oder mehrere; haken Sie keine an für jede benannte Person. Jede Person hat ihre eigene Wartezeit, sodass zwei gleichzeitig ankommende Personen beide alarmieren.
+- **Unbekannte Person**: ein Gesicht, das zu niemandem passt, den Sie benannt haben. Es wartet auf drei gute Blicke auf das Gesicht (oder darauf, dass die Person geht, wenn das früher ist), damit ein einzelnes unscharfes Bild nichts auslöst.
+
+Beide lassen sich gleichzeitig einrichten, und beide nehmen dieselbe **Kamera**, **Zone** (wo die Person steht) und dieselben **Aktiv**-Tage und -Zeiten wie Erkennungsalarme. Eine Person alarmiert einmal, solange sie im Bild ist. Gesichtsalarme nennen Personen, deshalb werden sie nur Personen mit der Berechtigung **Faces.View** angeboten und gesendet.
+
 ### Team-Kanäle
 
 Jede Regel kann außerdem an E-Mail-Listen, Webhooks, ntfy, Pushover, Slack und Teams senden. Aktivieren Sie einen Kanal und füllen Sie seine Felder aus. Ein Webhook sendet außerdem, was den Alarm ausgelöst hat, etwa die Kamera und das erkannte Objekt; [Home Assistant](/Help/home-assistant#alerts-by-webhook) kann das nutzen.

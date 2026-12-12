@@ -254,6 +254,8 @@ public class IndexModel(ApplicationDbContext db, ICameraService cameraService, I
         {
             if (!await NotificationSettings.IsTypeEnabledAsync(settings, type, ct)) continue;
             if (AlertRuleEditing.IsNodeCondition(type) && !canSeeNodes) continue;
+            // Face alerts name people: only for someone allowed to see them.
+            if (AlertRuleEditing.IsFace(type) && !granted.Has("Faces", "View")) continue;
             EnabledTypes.Add((type, label));
         }
 
@@ -278,6 +280,7 @@ public class IndexModel(ApplicationDbContext db, ICameraService cameraService, I
             .Where(r => r.CameraId is not { } cam || cameraNames.ContainsKey(cam))
             .Where(r => r.NodeId is not { } node || nodeNames.ContainsKey(node))
             .Where(r => !AlertRuleEditing.IsNodeCondition(r.ConditionType) || canSeeNodes)
+            .Where(r => !AlertRuleEditing.IsFace(r.ConditionType) || granted.Has("Faces", "View"))
             .Select(r => new AvailableRow(r.Id, r.Name, AlertRuleEditing.Describe(r, cameraNames, nodeNames),
                 mySubs.FirstOrDefault(s => s.AlertRuleId == r.Id)))
             .ToList();

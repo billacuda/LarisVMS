@@ -28,7 +28,15 @@ namespace LarisVMS.Core.Enums;
 /// support exists upstream) — offered in the dropdown so it's visible as a future option, but
 /// deliberately never implemented here: <c>LarisVMS.Node.AccelSelection.Choose</c> always resolves
 /// it to <c>null</c> (no accelerator, no Vision Service), and the Admin UI shows an inline
-/// "future feature" notice instead of any real backend behavior.</summary>
+/// "future feature" notice instead of any real backend behavior.
+///
+/// <see cref="IntelNpu"/>, <see cref="EdgeTpu"/>, <see cref="Hailo"/> and <see cref="Rknn"/> are AI
+/// accelerator modules rather than GPUs (all additive, same rolling-upgrade reasoning as above). They
+/// are never chosen by Auto — like Frigate, a detector chip is an explicit choice — and each resolves
+/// only when AccelCapabilityProber found that device. IntelNpu runs the OpenVINO backend on its NPU
+/// device; EdgeTpu (Google Coral), Hailo (Hailo-8/8L) and Rknn (Rockchip, experimental) run object
+/// detection on their own runtimes, with faces staying on an ONNX Runtime backend
+/// (AccelSelection.ChooseOrtFallback).</summary>
 public enum AiAccelerator
 {
     Auto = 0,
@@ -39,4 +47,8 @@ public enum AiAccelerator
     TensorRt = 5,
     OpenVino = 6,
     MIGraphX = 7,
+    IntelNpu = 8,
+    EdgeTpu = 9,
+    Hailo = 10,
+    Rknn = 11,
 }

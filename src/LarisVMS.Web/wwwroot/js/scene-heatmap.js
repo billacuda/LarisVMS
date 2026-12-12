@@ -81,7 +81,32 @@
         redraws.push(layout);
     }
 
-    function draw(canvas, img, data) {
+    // Faces: the paths named people walked, over the heat — each [{ color, points: [[x, y], ...] }],
+    // points normalized 0-1. Thin, slightly see-through lines, with a dot where each one ended.
+    function drawPaths(ctx, w, h, paths) {
+        if (!paths || paths.length === 0) return;
+        ctx.save();
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.globalAlpha = 0.85;
+        paths.forEach(function (p) {
+            if (!p.points || p.points.length < 2) return;
+            ctx.strokeStyle = p.color;
+            ctx.beginPath();
+            ctx.moveTo(p.points[0][0] * w, p.points[0][1] * h);
+            for (var i = 1; i < p.points.length; i++) ctx.lineTo(p.points[i][0] * w, p.points[i][1] * h);
+            ctx.stroke();
+            var end = p.points[p.points.length - 1];
+            ctx.fillStyle = p.color;
+            ctx.beginPath();
+            ctx.arc(end[0] * w, end[1] * h, 3, 0, Math.PI * 2);
+            ctx.fill();
+        });
+        ctx.restore();
+    }
+
+    function draw(canvas, img, data, paths) {
         var w = img.clientWidth || img.parentElement.clientWidth;
         var h = img.clientHeight || Math.round(w * data.rows / data.cols);
         canvas.width = w;
@@ -119,12 +144,14 @@
         ctx.drawImage(small, 0, 0, w, h);
         ctx.filter = 'none';
         ctx.globalAlpha = 1;
+        drawPaths(ctx, w, h, paths);
     }
 
     /// Renders into container: the camera's picture with the heat on top. options.framed fits it
     /// into a fixed-shape black frame instead of the container's full width.
     function render(container, data, imageUrl, options) {
         var framed = !!(options && options.framed);
+        var paths = options && options.paths ? options.paths : null;
         var inner = '<img class="scene-heatmap-image" alt="" />' +
             '<canvas class="scene-heatmap-heat" aria-hidden="true"></canvas>';
         // eslint-disable-next-line no-unsanitized/property -- reviewed: text is escaped (escapeHtml/escHtml/larisvmsI18n.html); the rest is fixed markup, numbers, or server IDs
@@ -136,7 +163,7 @@
         var frame = container.querySelector('.scene-heatmap');
         var redraw = function () {
             fit(frame, img, data, framed);
-            draw(canvas, img, data);
+            draw(canvas, img, data, paths);
         };
         img.addEventListener('load', redraw);
         // No picture to show: a plain panel of the camera's shape, so the heat still reads.

@@ -43,12 +43,18 @@ public static class DetectionEngineFactory
     /// resolved, already-validated result.</param>
     public static IDetectionEngine Create(DetectionModelFamily family, DFineWeights dfineWeights, YoloXSize yoloXSize,
         EngineOptions options, InferenceProfile profile, ILoggerFactory loggerFactory, SliceLayout? sliceLayout = null,
-        ExternalDetectionConfig? external = null, DiscoveredModel? customModel = null)
+        ExternalDetectionConfig? external = null, DiscoveredModel? customModel = null,
+        Accelerators.AcceleratorModel? accelerator = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(loggerFactory);
         _ = yoloXSize; // the size selected the .onnx file already (ResolveModelPath); the engine only needs the path
+
+        // An AI accelerator module (Coral, Hailo, RKNN) runs its own model on its own runtime — the
+        // family switch below is for ONNX Runtime only.
+        if (accelerator is not null && external is null)
+            return Accelerators.AcceleratorEngineFactory.Create(accelerator, profile, loggerFactory);
 
         if (external is not null)
         {

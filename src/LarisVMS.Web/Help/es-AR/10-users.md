@@ -50,6 +50,8 @@ Un rol es un conjunto de permisos con nombre, gestionado en **Configuración →
 
 **Iniciar y detener grabación manual** controla el botón de grabación en los mosaicos en vivo. También necesita el acceso a cámara **Grabar** de abajo.
 
+**See recognized people** (Faces.View) muestra la página Personas, los nombres en las capturas y el video en vivo, las personas en la página Actividad y las alertas de rostro. **Name, merge, split, and delete people** (Faces.Edit) permite cambiarlas. System Admin y Security Manager tienen los dos, e Investigator/Auditor tiene el primero. Los rostros igual siguen el acceso a cámaras: cada uno ve solo los rostros de las cámaras que puede reproducir. Ver [rostros](/Help/ai-detection#faces).
+
 ## Acceso a cámaras
 
 **Configuración → Acceso a cámaras** decide qué cámaras puede usar cada rol: todas las cámaras, un grupo o cámaras individuales, por separado para Ver, Reproducción, Exportación, PTZ, Hablar (audio bidireccional), Configurar y Grabar (grabación manual). Un rol **sin concesiones no tiene cámaras**; Super Administrador siempre tiene todas las cámaras. Exportación nunca llega más lejos que Reproducción. Actualizar desde una versión donde los roles sin concesiones podían usar todas las cámaras agrega una concesión de «todas las cámaras» para mantener igual el acceso de cada rol y usuario.

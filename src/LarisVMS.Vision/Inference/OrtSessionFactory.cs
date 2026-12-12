@@ -196,11 +196,14 @@ public static class OrtSessionFactory
 
     /// <summary>The provider's load_config value: OpenVINO properties per device, as JSON, here just
     /// the device's CACHE_DIR ({"GPU":{"CACHE_DIR":"..."}}).</summary>
-    internal static string OpenVinoLoadConfig(string deviceType, string cachePath) =>
-        System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, Dictionary<string, string>>
-        {
-            [deviceType] = new() { ["CACHE_DIR"] = cachePath },
-        });
+    internal static string OpenVinoLoadConfig(string deviceType, string cachePath)
+    {
+        var config = new Dictionary<string, string> { ["CACHE_DIR"] = cachePath };
+        // The NPU defaults to a throughput hint that batches requests; one camera frame at a time is
+        // latency-bound, so ask for latency. (Its first compile, 30-60 s, is what the cache saves.)
+        if (string.Equals(deviceType, "NPU", StringComparison.OrdinalIgnoreCase)) config["PERFORMANCE_HINT"] = "LATENCY";
+        return System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, Dictionary<string, string>> { [deviceType] = config });
+    }
 
     /// <summary>Splits an OpenVINO device setting such as "GPU" or "GPU.1" into the hardware type and
     /// a zero-based index among devices of that type. Blank means "GPU".</summary>

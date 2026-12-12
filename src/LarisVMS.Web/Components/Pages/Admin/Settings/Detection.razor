@@ -293,6 +293,65 @@
         </SettingField>
     </SettingSection>
 
+    <SettingSection Title="@L["settings.detection.faces"]">
+        <SettingField Label="@L["settings.detection.faceDetection"]" Hint="@L["settings.detection.faceDetectionHint"]" HelpLink="/Help/ai-detection#faces">
+            <div class="form-check mt-1">
+                <InputCheckbox @bind-Value="FacesEnabled" class="form-check-input" id="facesEnabled" />
+                <label class="form-check-label" for="facesEnabled">@L["settings.detection.faceDetectionOn"]</label>
+            </div>
+        </SettingField>
+        <SettingField Label="@L["settings.detection.faceConfidence"]" For="faceConfidenceRange" Hint="@L["settings.detection.faceConfidenceHint"]">
+            <div class="d-flex align-items-center gap-2">
+                <input type="range" name="FaceConfidence" value="@FaceConfidence.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)" min="0.05" max="0.95" step="0.05" class="form-range" id="faceConfidenceRange" />
+                <output class="text-muted small" style="min-width: 2.5em;" id="faceConfidenceReadout">@Math.Round(FaceConfidence * 100)</output>
+            </div>
+        </SettingField>
+        <SettingField Label="@L["settings.detection.faceMinSize"]" For="faceMinPxRange" Hint="@L["settings.detection.faceMinSizeHint"]">
+            <div class="d-flex align-items-center gap-2">
+                <input type="range" name="FaceMinPx" value="@FaceMinPx" min="@FaceSettings.MinFacePxFloor" max="@FaceSettings.MinFacePxCeiling" step="4" class="form-range" id="faceMinPxRange" />
+                <output class="text-muted small" style="min-width: 3em;" id="faceMinPxReadout">@FaceMinPx</output>
+            </div>
+        </SettingField>
+        <SettingField Label="@L["settings.detection.faceMinClarity"]" For="faceMinClarityRange" Hint="@L["settings.detection.faceMinClarityHint"]">
+            <div class="d-flex align-items-center gap-2">
+                <input type="range" name="FaceMinClarity" value="@FaceMinClarity" min="0" max="@FaceSettings.MaxMinClarity" step="5" class="form-range" id="faceMinClarityRange" />
+                <output class="text-muted small" style="min-width: 3em;" id="faceMinClarityReadout">@FaceMinClarity</output>
+            </div>
+        </SettingField>
+        <SettingField Label="@L["settings.detection.faceMatchThreshold"]" For="faceMatchRange" Hint="@L["settings.detection.faceMatchThresholdHint"]">
+            <div class="d-flex align-items-center gap-2">
+                <input type="range" name="FaceMatchThreshold" value="@FaceMatchThreshold.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)" min="0.25" max="0.8" step="0.01" class="form-range" id="faceMatchRange" />
+                <output class="text-muted small" style="min-width: 2.5em;" id="faceMatchReadout">@Math.Round(FaceMatchThreshold * 100)</output>
+            </div>
+        </SettingField>
+        <SettingField Label="@L["settings.detection.faceGrouping"]" For="faceClusterRange" Hint="@L["settings.detection.faceGroupingHint"]">
+            <div class="d-flex align-items-center gap-2">
+                <input type="range" name="FaceClusterDistance" value="@FaceClusterDistance.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)" min="0.3" max="0.7" step="0.01" class="form-range" id="faceClusterRange" />
+                <output class="text-muted small" style="min-width: 2.5em;" id="faceClusterReadout">@FaceClusterDistance.ToString("0.00")</output>
+            </div>
+        </SettingField>
+        <SettingField Label="@L["settings.detection.faceMinGroup"]" For="faceMinGroup" Hint="@L["settings.detection.faceMinGroupHint"]">
+            <input type="number" name="FaceClusterMinFaces" value="@FaceClusterMinFaces" min="2" max="20" class="form-control" id="faceMinGroup" style="max-width: 8rem;" />
+        </SettingField>
+        <SettingField Label="@L["settings.detection.faceUnknownRetention"]" For="faceUnknownDays" Hint="@L["settings.detection.faceUnknownRetentionHint"]">
+            <input type="number" name="FaceUnknownRetentionDays" value="@FaceUnknownRetentionDays" min="0" max="3650" class="form-control" id="faceUnknownDays" style="max-width: 8rem;" />
+        </SettingField>
+        <SettingField Label="@L["settings.detection.faceModels"]" For="faceDetectorModel" Hint="@L["settings.detection.faceModelsHint"]" HelpLink="/Help/ai-detection#face-models">
+            <div class="d-flex flex-wrap gap-2">
+                <input name="FaceDetectorModel" value="@FaceDetectorModel" list="faceDetectorModels" class="form-control" id="faceDetectorModel" style="max-width: 14rem;" aria-label="@L["settings.detection.faceDetectorModel"]" />
+                <input name="FaceEmbedderModel" value="@FaceEmbedderModel" list="faceEmbedderModels" class="form-control" id="faceEmbedderModel" style="max-width: 14rem;" aria-label="@L["settings.detection.faceEmbedderModel"]" />
+            </div>
+            <datalist id="faceDetectorModels"><option value="@FaceSettings.DefaultDetectorModel"></option></datalist>
+            <datalist id="faceEmbedderModels"><option value="@FaceSettings.DefaultEmbedderModel"></option></datalist>
+        </SettingField>
+        <SettingField Label="@L["settings.detection.snapshotFaceNames"]" Hint="@L["settings.detection.snapshotFaceNamesHint"]">
+            <div class="form-check mt-1">
+                <InputCheckbox @bind-Value="SnapshotFaceNames" class="form-check-input" id="snapshotFaceNames" />
+                <label class="form-check-label" for="snapshotFaceNames">@L["settings.detection.snapshotFaceNamesOn"]</label>
+            </div>
+        </SettingField>
+    </SettingSection>
+
     <div class="lv-savebar">
         <button type="submit" name="Action" value="Save" class="btn btn-primary">@L["common.save"]</button>
     </div>
@@ -318,6 +377,11 @@
             wireSlider('departureGraceRange', 'departureGraceReadout', asInt);
             wireSlider('snapshotMarginRange', 'snapshotMarginReadout', asInt);
             wireSlider('motionJitterPixelsRange', 'motionJitterPixelsReadout', asInt);
+            wireSlider('faceConfidenceRange', 'faceConfidenceReadout', asPercent);
+            wireSlider('faceMinPxRange', 'faceMinPxReadout', asInt);
+            wireSlider('faceMinClarityRange', 'faceMinClarityReadout', asInt);
+            wireSlider('faceMatchRange', 'faceMatchReadout', asPercent);
+            wireSlider('faceClusterRange', 'faceClusterReadout', function (v) { return Number(v).toFixed(2); });
         })();
 
         // External backend: keep the hidden input-size field in sync with the picked model (each
@@ -456,6 +520,20 @@
     private bool HasStoredExternalApiKey { get; set; }
     [SupplyParameterFromForm(FormName = "detection-settings")] private string? ExternalTransport { get; set; }
 
+    // Faces (global defaults; Faces.Enabled and Confidence can be set per camera too; the minimum
+    // face size and clarity are global only).
+    [SupplyParameterFromForm(FormName = "detection-settings")] private bool FacesEnabled { get; set; }
+    [SupplyParameterFromForm(FormName = "detection-settings")] private double FaceConfidence { get; set; } = FaceSettings.DefaultConfidence;
+    [SupplyParameterFromForm(FormName = "detection-settings")] private int FaceMinPx { get; set; } = FaceSettings.DefaultMinRecognitionPx;
+    [SupplyParameterFromForm(FormName = "detection-settings")] private int FaceMinClarity { get; set; } = FaceSettings.DefaultMinClarity;
+    [SupplyParameterFromForm(FormName = "detection-settings")] private double FaceMatchThreshold { get; set; } = FaceSettings.DefaultMatchThreshold;
+    [SupplyParameterFromForm(FormName = "detection-settings")] private double FaceClusterDistance { get; set; } = FaceSettings.DefaultClusterDistance;
+    [SupplyParameterFromForm(FormName = "detection-settings")] private int FaceClusterMinFaces { get; set; } = FaceSettings.DefaultClusterMinFaces;
+    [SupplyParameterFromForm(FormName = "detection-settings")] private int FaceUnknownRetentionDays { get; set; }
+    [SupplyParameterFromForm(FormName = "detection-settings")] private string? FaceDetectorModel { get; set; } = FaceSettings.DefaultDetectorModel;
+    [SupplyParameterFromForm(FormName = "detection-settings")] private string? FaceEmbedderModel { get; set; } = FaceSettings.DefaultEmbedderModel;
+    [SupplyParameterFromForm(FormName = "detection-settings")] private bool SnapshotFaceNames { get; set; }
+
     // Native HTML substitute for Razor Pages' asp-page-handler multi-handler buttons — see Email.razor's
     // own copy of this comment for why a plain @onclick on type="button" doesn't work under Static SSR.
     [SupplyParameterFromForm(FormName = "detection-settings")] private string? Action { get; set; }
@@ -503,6 +581,17 @@
         ColorClassification = await Settings.GetAsync("Detection.ColorClassification", true);
         SpeedUnit = SpeedUnits.Normalize(await Settings.GetAsync(SpeedUnits.SettingKey, SpeedUnits.Default));
         MaxFps = await Settings.GetAsync("Detection.MaxFps", 7);
+        FacesEnabled = await Settings.GetAsync(FaceSettings.EnabledKey, false);
+        FaceConfidence = await Settings.GetAsync(FaceSettings.ConfidenceKey, FaceSettings.DefaultConfidence);
+        FaceMinPx = FaceSettings.ClampMinFacePx(await Settings.GetAsync(FaceSettings.MinRecognitionPxKey, FaceSettings.DefaultMinRecognitionPx));
+        FaceMinClarity = FaceSettings.ClampMinClarity(await Settings.GetAsync(FaceSettings.MinClarityKey, FaceSettings.DefaultMinClarity));
+        FaceMatchThreshold = await Settings.GetAsync(FaceSettings.MatchThresholdKey, FaceSettings.DefaultMatchThreshold);
+        FaceClusterDistance = await Settings.GetAsync(FaceSettings.ClusterDistanceKey, FaceSettings.DefaultClusterDistance);
+        FaceClusterMinFaces = await Settings.GetAsync(FaceSettings.ClusterMinFacesKey, FaceSettings.DefaultClusterMinFaces);
+        FaceUnknownRetentionDays = await Settings.GetAsync(FaceSettings.UnknownRetentionDaysKey, 0);
+        FaceDetectorModel = await Settings.GetAsync(FaceSettings.DetectorModelKey, FaceSettings.DefaultDetectorModel);
+        FaceEmbedderModel = await Settings.GetAsync(FaceSettings.EmbedderModelKey, FaceSettings.DefaultEmbedderModel);
+        SnapshotFaceNames = await Settings.GetAsync(FaceSettings.SnapshotNamesKey, false);
         ModelFamily = await Settings.GetAsync("Detection.ModelFamily", "Auto");
         DFineWeights = await Settings.GetAsync("Detection.DFineWeights", "Obj2Coco");
         DFineTensorRtMode = await Settings.GetAsync("Detection.DFineTensorRtMode", "Off");
@@ -573,6 +662,29 @@
         var oldExternalModel = await Settings.GetAsync("Detection.ExternalInferenceModel", "");
         var oldExternalInputSize = await Settings.GetAsync("Detection.ExternalInferenceInputSize", 640);
         var hadStoredApiKey = !string.IsNullOrEmpty(await Settings.GetAsync("Detection.ExternalInferenceApiKey", ""));
+        var oldFaces = string.Join("|", await Settings.GetAsync(FaceSettings.EnabledKey, false),
+            await Settings.GetAsync(FaceSettings.ConfidenceKey, FaceSettings.DefaultConfidence),
+            await Settings.GetAsync(FaceSettings.MinRecognitionPxKey, FaceSettings.DefaultMinRecognitionPx),
+            await Settings.GetAsync(FaceSettings.MinClarityKey, FaceSettings.DefaultMinClarity),
+            await Settings.GetAsync(FaceSettings.MatchThresholdKey, FaceSettings.DefaultMatchThreshold),
+            await Settings.GetAsync(FaceSettings.ClusterDistanceKey, FaceSettings.DefaultClusterDistance),
+            await Settings.GetAsync(FaceSettings.ClusterMinFacesKey, FaceSettings.DefaultClusterMinFaces),
+            await Settings.GetAsync(FaceSettings.UnknownRetentionDaysKey, 0),
+            await Settings.GetAsync(FaceSettings.DetectorModelKey, FaceSettings.DefaultDetectorModel),
+            await Settings.GetAsync(FaceSettings.EmbedderModelKey, FaceSettings.DefaultEmbedderModel),
+            await Settings.GetAsync(FaceSettings.SnapshotNamesKey, false));
+        // Same clamps the node config applies.
+        FaceConfidence = Math.Clamp(FaceConfidence, 0.05, 0.99);
+        FaceMinPx = FaceSettings.ClampMinFacePx(FaceMinPx);
+        FaceMinClarity = FaceSettings.ClampMinClarity(FaceMinClarity);
+        FaceMatchThreshold = Math.Clamp(FaceMatchThreshold, 0.2, 0.9);
+        FaceClusterDistance = Math.Clamp(FaceClusterDistance, 0.2, 0.8);
+        FaceClusterMinFaces = Math.Clamp(FaceClusterMinFaces, 2, 20);
+        FaceUnknownRetentionDays = Math.Clamp(FaceUnknownRetentionDays, 0, 3650);
+        FaceDetectorModel = string.IsNullOrWhiteSpace(FaceDetectorModel) ? FaceSettings.DefaultDetectorModel : FaceDetectorModel.Trim();
+        FaceEmbedderModel = string.IsNullOrWhiteSpace(FaceEmbedderModel) ? FaceSettings.DefaultEmbedderModel : FaceEmbedderModel.Trim();
+        var newFaces = string.Join("|", FacesEnabled, FaceConfidence, FaceMinPx, FaceMinClarity, FaceMatchThreshold, FaceClusterDistance,
+            FaceClusterMinFaces, FaceUnknownRetentionDays, FaceDetectorModel, FaceEmbedderModel, SnapshotFaceNames);
         var oldExternalTransport = await Settings.GetAsync("Detection.ExternalInferenceTransport", "Auto");
 
         // Confidence/IoU are genuinely 0-1 fractions everywhere downstream (YOLO-family thresholds) —
@@ -639,6 +751,18 @@
             return;
         }
 
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        await Settings.SetGlobalAsync(FaceSettings.EnabledKey, FacesEnabled.ToString(), by);
+        await Settings.SetGlobalAsync(FaceSettings.ConfidenceKey, FaceConfidence.ToString("0.##", inv), by);
+        await Settings.SetGlobalAsync(FaceSettings.MinRecognitionPxKey, FaceMinPx.ToString(inv), by);
+        await Settings.SetGlobalAsync(FaceSettings.MinClarityKey, FaceMinClarity.ToString(inv), by);
+        await Settings.SetGlobalAsync(FaceSettings.MatchThresholdKey, FaceMatchThreshold.ToString("0.##", inv), by);
+        await Settings.SetGlobalAsync(FaceSettings.ClusterDistanceKey, FaceClusterDistance.ToString("0.##", inv), by);
+        await Settings.SetGlobalAsync(FaceSettings.ClusterMinFacesKey, FaceClusterMinFaces.ToString(inv), by);
+        await Settings.SetGlobalAsync(FaceSettings.UnknownRetentionDaysKey, FaceUnknownRetentionDays.ToString(inv), by);
+        await Settings.SetGlobalAsync(FaceSettings.DetectorModelKey, FaceDetectorModel!, by);
+        await Settings.SetGlobalAsync(FaceSettings.EmbedderModelKey, FaceEmbedderModel!, by);
+        await Settings.SetGlobalAsync(FaceSettings.SnapshotNamesKey, SnapshotFaceNames.ToString(), by);
         await Settings.SetGlobalAsync("Detection.Confidence", Confidence.ToString("0.####"), by);
         await Settings.SetGlobalAsync("Detection.Iou", Iou.ToString("0.####"), by);
         await Settings.SetGlobalAsync("AiDetection.StreamRole", StreamRole, by);
@@ -715,7 +839,8 @@
             AuditDiff.Of("Detection.ExternalInferenceModel", oldExternalModel, ExternalModel ?? ""),
             AuditDiff.Of("Detection.ExternalInferenceInputSize", oldExternalInputSize.ToString(), ExternalInputSize.ToString()),
             AuditDiff.Of("Detection.ExternalInferenceTransport", oldExternalTransport, ExternalTransport),
-            AuditDiff.SecretChanged("Detection.ExternalInferenceApiKey", apiKeyChanged));
+            AuditDiff.SecretChanged("Detection.ExternalInferenceApiKey", apiKeyChanged),
+            AuditDiff.Of("Faces", oldFaces, newFaces));
 
         await AuditService.LogAsync("Settings.Update",
             CurrentUserId, by,

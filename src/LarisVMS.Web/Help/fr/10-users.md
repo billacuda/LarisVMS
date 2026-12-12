@@ -50,6 +50,8 @@ Un rôle est un ensemble nommé d’autorisations, géré sous **Paramètres →
 
 **Démarrer et arrêter l’enregistrement manuel** contrôle le bouton d’enregistrement des tuiles en direct. Il nécessite aussi l’accès **Enregistrement** aux caméras ci-dessous.
 
+**See recognized people** (Faces.View) affiche la page Personnes, les noms sur les instantanés et la vidéo en direct, les personnes sur la page Activité, et les alertes de visage. **Name, merge, split, and delete people** (Faces.Edit) permet de les modifier. System Admin et Security Manager ont les deux, et Investigator/Auditor a la première. Les visages suivent quand même l’accès aux caméras : chacun ne voit que les visages des caméras qu’il peut relire. Voir [visages](/Help/ai-detection#faces).
+
 ## Accès aux caméras
 
 **Paramètres → Accès aux caméras** décide quelles caméras chaque rôle peut utiliser : toutes les caméras, un groupe ou des caméras individuelles, séparément pour Voir, Lecture, Export, PTZ, Parler (audio bidirectionnel), Configurer et Enregistrer (enregistrement manuel). Un rôle **sans autorisation n’a aucune caméra** ; le super administrateur a toujours toutes les caméras. L’export ne va jamais plus loin que la lecture. La mise à niveau depuis une version où les rôles sans autorisation pouvaient utiliser toutes les caméras ajoute une autorisation « toutes les caméras » pour conserver l’accès de chaque rôle et utilisateur.

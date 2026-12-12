@@ -33,6 +33,15 @@ Un rilevamento avvisa una sola volta. Su una regola che osserva più telecamere,
 
 **Movimento rilevato** scatta entro pochi secondi dal movimento, dal rilevamento del movimento del server o dagli eventi di movimento della telecamera. Scelga una telecamera, le telecamere su un nodo o qualsiasi telecamera. Con una telecamera scelta, **Zona** lo limita a una delle sue zone **Movimento del server**; lasci **(tutta la telecamera)** per movimento ovunque. I giorni e orari **Attivo** funzionano come per gli avvisi di rilevamento. Un tratto di movimento avvisa una sola volta e l’intervallo di attesa trattiene il successivo.
 
+### Avvisi sui volti
+
+Con il [rilevamento dei volti](/Help/ai-detection#faces) attivo, altri due tipi di regola scattano entro pochi secondi quando qualcuno entra nell’inquadratura:
+
+- **Arriva una persona nota**: viene riconosciuta una persona a cui ha dato un nome. Spunti le persone per cui avvisare, una o più; non ne spunti nessuna per qualsiasi persona con nome. Ogni persona ha il proprio intervallo di attesa, così due persone che arrivano insieme generano entrambe un avviso.
+- **Persona sconosciuta**: un volto che non corrisponde a nessuno a cui ha dato un nome. Aspetta tre buone viste del volto (o che la persona se ne vada, se succede prima), così che una sola immagine sfocata non lo faccia scattare.
+
+Si possono impostare entrambi insieme, e tutti e due usano la stessa **Telecamera**, la stessa **Zona** (dove si trova la persona) e gli stessi giorni e orari **Attiva** degli avvisi di rilevamento. Una persona genera un solo avviso finché resta inquadrata. Gli avvisi sui volti nominano persone, quindi vengono offerti e inviati solo a chi ha l’autorizzazione **Faces.View**.
+
 ### Canali del team
 
 Ogni regola può anche inviare a elenchi e-mail, webhook, ntfy, Pushover, Slack e Teams. Attivi un canale e ne compili i campi. Un webhook invia anche ciò che ha fatto scattare l’avviso, come la telecamera e l’oggetto rilevato, che [Home Assistant](/Help/home-assistant#alerts-by-webhook) può usare.

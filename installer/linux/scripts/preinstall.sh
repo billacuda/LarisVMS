@@ -13,8 +13,10 @@ if ! getent passwd larisvms >/dev/null 2>&1; then
         --shell "$nologin" --comment "LarisVMS services" larisvms
 fi
 
-# GPU devices (VAAPI, OpenVINO, CUDA) are group-owned by video or render; the node needs them.
-for group in video render; do
+# GPU devices (VAAPI, OpenVINO, CUDA) are group-owned by video or render; the node needs them. So are
+# the AI accelerator modules: an Intel NPU (render), a Coral USB (plugdev, by this package's udev
+# rule), a Coral PCIe (apex, from gasket-dkms) and a Hailo (hailo, when its driver creates one).
+for group in video render plugdev apex hailo; do
     if getent group "$group" >/dev/null 2>&1; then
         usermod -a -G "$group" larisvms
     fi

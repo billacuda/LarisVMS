@@ -44,6 +44,9 @@ public sealed class DetectionAlertService(IServiceScopeFactory scopeFactory, ILo
 
     public void PublishMotion(MotionEvent motion) => _queue.Writer.TryWrite(motion);
 
+    /// <summary>A face FaceClusteringService has settled (FaceUnknown / FaceRecognized).</summary>
+    public void PublishFace(FaceAlertEvent face) => _queue.Writer.TryWrite(face);
+
     /// <summary>Reload rules before the next event — called after a rule is saved or deleted.</summary>
     public void InvalidateRules() => _rulesStale = true;
 
@@ -57,11 +60,17 @@ public sealed class DetectionAlertService(IServiceScopeFactory scopeFactory, ILo
                 {
                     if (item is DetectionEvent detection) await HandleAsync(detection, stoppingToken);
                     else if (item is MotionEvent motion) await HandleMotionAsync(motion, stoppingToken);
+                    else if (item is FaceAlertEvent face) await HandleFaceAsync(face, stoppingToken);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    logger.LogError(ex, "Alert evaluation failed for span {SpanId}.",
-                        item is DetectionEvent d ? d.SpanId : ((MotionEvent)item).SpanId);
+                    logger.LogError(ex, "Alert evaluation failed for span {SpanId}.", item switch
+                    {
+                        DetectionEvent d => d.SpanId,
+                        MotionEvent m => m.SpanId,
+                        FaceAlertEvent f => f.SpanId ?? 0,
+                        _ => 0,
+                    });
                 }
             }
         }
@@ -141,11 +150,40 @@ public sealed class DetectionAlertService(IServiceScopeFactory scopeFactory, ILo
         }
     }
 
+    /// <summary>Face alerts: once per tracked person per rule. "Known person" rules cool down per
+    /// person (and camera), so two people arriving together both alert; "unknown person" rules cool
+    /// down like any other detection rule.</summary>
+    private async Task HandleFaceAsync(FaceAlertEvent f, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        if (_rulesStale || now - _rulesLoadedUtc > RulesMaxAge) await LoadRulesAsync(ct);
+        if (_rules.Count == 0) return;
+        PruneHandled(now);
+
+        foreach (var rule in _rules)
+        {
+            if (rule.Condition is not (AlertConditionType.FaceUnknown or AlertConditionType.FaceRecognized)) continue;
+            if (!DetectionAlertMatcher.MatchesFace(rule, f)) continue;
+            if (!DetectionAlertMatcher.InSchedule(rule, now)) continue;
+            var key = $"{rule.Id}:face:{f.SpanId}:{f.TrackId}";
+            if (_handled.ContainsKey(key)) continue;
+            _handled[key] = now;
+
+            var known = rule.Condition == AlertConditionType.FaceRecognized;
+            var details = new AlertEventDetails(rule.Condition, f.CameraId, Category: CocoCategoryMap.Resolve("person"), Label: "person",
+                SpanId: f.SpanId, StartedUtc: f.AtUtc, PersonId: known ? f.PersonId : null, PersonName: known ? f.PersonName : null);
+            var name = f.PersonName;
+            await FireAsync(rule, f.CameraId, null, details,
+                (camera, _, _) => known ? Loc.T("alerts.personArrived", new { name, camera }) : Loc.T("alerts.unknownPerson", new { camera }),
+                now, ct, cooldownKey: known ? $"{rule.Id}:{f.PersonId}:{f.CameraId}" : null);
+        }
+    }
+
     /// <summary>Re-reads the rule (cooldown, deliveries) and fires it if the cooldown allows.
     /// <paramref name="message"/> gets the camera name, the speed units setting and the speed trap's
     /// name (null when there's no trap), and builds the text in the current UI language.</summary>
     private async Task FireAsync(DetectionRule rule, Guid cameraId, Guid? speedTrapId, AlertEventDetails details,
-        Func<string, string, string?, string> message, DateTime now, CancellationToken ct)
+        Func<string, string, string?, string> message, DateTime now, CancellationToken ct, string? cooldownKey = null)
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -154,16 +192,22 @@ public sealed class DetectionAlertService(IServiceScopeFactory scopeFactory, ILo
 
         // A rule watching one camera keeps its single, persisted cooldown. A rule watching several
         // (a node's cameras, or all of them) cools down per camera, so a detection on one camera
-        // doesn't silence the others for the cooldown.
-        if (entity.CameraId is not null)
+        // doesn't silence the others for the cooldown. A caller's own key (a known person) cools
+        // down on its own the same in-process way.
+        if (cooldownKey is not null)
+        {
+            if (!AlertEvaluationPolicy.ShouldFire(_cameraFiredAt.GetValueOrDefault(cooldownKey), now, entity.CooldownMinutes)) return;
+            _cameraFiredAt[cooldownKey] = now;
+        }
+        else if (entity.CameraId is not null)
         {
             if (!AlertEvaluationPolicy.ShouldFire(entity.LastFiredAt, now, entity.CooldownMinutes)) return;
         }
         else
         {
-            var cooldownKey = $"{rule.Id}:{cameraId}";
-            if (!AlertEvaluationPolicy.ShouldFire(_cameraFiredAt.GetValueOrDefault(cooldownKey), now, entity.CooldownMinutes)) return;
-            _cameraFiredAt[cooldownKey] = now;
+            var cameraKey = $"{rule.Id}:{cameraId}";
+            if (!AlertEvaluationPolicy.ShouldFire(_cameraFiredAt.GetValueOrDefault(cameraKey), now, entity.CooldownMinutes)) return;
+            _cameraFiredAt[cameraKey] = now;
         }
 
         // Stamped before dispatching, the same as AlertEvaluatorService: a delivery that throws
@@ -204,8 +248,15 @@ public sealed class DetectionAlertService(IServiceScopeFactory scopeFactory, ILo
         _rulesStale = false;
         var rules = await db.AlertRules.AsNoTracking()
             .Where(r => r.IsEnabled && (r.ConditionType == AlertConditionType.ObjectDetected || r.ConditionType == AlertConditionType.SpeedOver
-                || r.ConditionType == AlertConditionType.MotionDetected))
+                || r.ConditionType == AlertConditionType.MotionDetected
+                || r.ConditionType == AlertConditionType.FaceUnknown || r.ConditionType == AlertConditionType.FaceRecognized))
             .ToListAsync(ct);
+
+        var faceRuleIds = rules.Where(r => r.ConditionType == AlertConditionType.FaceRecognized).Select(r => r.Id).ToList();
+        var peopleByRule = faceRuleIds.Count == 0
+            ? new Dictionary<Guid, HashSet<Guid>>()
+            : (await db.AlertRulePeople.AsNoTracking().Where(p => faceRuleIds.Contains(p.AlertRuleId)).ToListAsync(ct))
+                .GroupBy(p => p.AlertRuleId).ToDictionary(g => g.Key, g => g.Select(p => p.PersonId).ToHashSet());
 
         var zoneIds = rules.Where(r => r.ZoneId is not null).Select(r => r.ZoneId!.Value).Distinct().ToList();
         var zoneRows = zoneIds.Count == 0
@@ -234,7 +285,8 @@ public sealed class DetectionAlertService(IServiceScopeFactory scopeFactory, ILo
                 ScopeCameraIds: r.CameraId is null && r.NodeId is { } nodeId ? camerasByNode.GetValueOrDefault(nodeId) ?? [] : null,
                 TimeZone: DetectionAlertMatcher.ResolveTimeZone(r.TimeZoneId),
                 MotionZoneId: motion ? r.ZoneId : null,
-                MotionZoneName: motion && r.ZoneId is { } mzid ? zoneNames.GetValueOrDefault(mzid) ?? Loc.T("common.deletedZone") : null);
+                MotionZoneName: motion && r.ZoneId is { } mzid ? zoneNames.GetValueOrDefault(mzid) ?? Loc.T("common.deletedZone") : null,
+                People: peopleByRule.GetValueOrDefault(r.Id));
         }).ToList();
         _rulesLoadedUtc = DateTime.UtcNow;
     }

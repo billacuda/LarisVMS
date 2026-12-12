@@ -292,6 +292,21 @@ namespace LarisVMS.Infrastructure.MariaDb.Migrations
                     b.ToTable("AlertRules");
                 });
 
+            modelBuilder.Entity("LarisVMS.Core.Entities.AlertRulePerson", b =>
+                {
+                    b.Property<Guid>("AlertRuleId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("AlertRuleId", "PersonId");
+
+                    b.HasIndex("PersonId");
+
+                    b.ToTable("AlertRulePeople");
+                });
+
             modelBuilder.Entity("LarisVMS.Core.Entities.AlertSubscription", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1592,6 +1607,118 @@ namespace LarisVMS.Infrastructure.MariaDb.Migrations
                     b.ToTable("ExportManifests");
                 });
 
+            modelBuilder.Entity("LarisVMS.Core.Entities.Face", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("AssignedBy")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("AtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<double>("BoxH")
+                        .HasColumnType("double");
+
+                    b.Property<double>("BoxW")
+                        .HasColumnType("double");
+
+                    b.Property<double>("BoxX")
+                        .HasColumnType("double");
+
+                    b.Property<double>("BoxY")
+                        .HasColumnType("double");
+
+                    b.Property<Guid>("CameraId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<bool>("Clustered")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<long?>("DetectedObjectId")
+                        .HasColumnType("bigint");
+
+                    b.Property<double>("DetectorScore")
+                        .HasColumnType("double");
+
+                    b.Property<byte[]>("Embedding")
+                        .HasColumnType("longblob");
+
+                    b.Property<string>("EmbeddingModel")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<float?>("EmbeddingNorm")
+                        .HasColumnType("float");
+
+                    b.Property<DateTime?>("KeepUntilUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("Looks")
+                        .HasColumnType("int");
+
+                    b.Property<double?>("MatchScore")
+                        .HasColumnType("double");
+
+                    b.Property<long?>("MotionSpanId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid?>("PersonId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<double>("Quality")
+                        .HasColumnType("double");
+
+                    b.Property<byte[]>("Thumbnail")
+                        .HasColumnType("longblob");
+
+                    b.Property<bool>("UnknownConfirmed")
+                        .HasColumnType("tinyint(1)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Clustered");
+
+                    b.HasIndex("DetectedObjectId")
+                        .IsUnique();
+
+                    b.HasIndex("KeepUntilUtc");
+
+                    b.HasIndex("MotionSpanId");
+
+                    b.HasIndex("CameraId", "AtUtc");
+
+                    b.HasIndex("PersonId", "AtUtc");
+
+                    b.ToTable("Faces");
+                });
+
+            modelBuilder.Entity("LarisVMS.Core.Entities.FaceHeatDirtyHour", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("CameraId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("HourUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CameraId", "HourUtc")
+                        .IsUnique();
+
+                    b.ToTable("FaceHeatDirtyHours");
+                });
+
             modelBuilder.Entity("LarisVMS.Core.Entities.FootageKey", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2289,6 +2416,149 @@ namespace LarisVMS.Infrastructure.MariaDb.Migrations
                         .IsUnique();
 
                     b.ToTable("Permissions");
+                });
+
+            modelBuilder.Entity("LarisVMS.Core.Entities.Person", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<byte[]>("CentroidEmbedding")
+                        .HasColumnType("longblob");
+
+                    b.Property<long?>("CoverFaceId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(256)
+                        .HasColumnType("varchar(256)");
+
+                    b.Property<string>("EmbeddingModel")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<bool>("IsMerged")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name");
+
+                    b.ToTable("People");
+                });
+
+            modelBuilder.Entity("LarisVMS.Core.Entities.PersonActivityHourly", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("CameraId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<byte[]>("Cells")
+                        .IsRequired()
+                        .HasColumnType("longblob");
+
+                    b.Property<int>("Cols")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Count")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("HourUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<int>("Rows")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HourUtc");
+
+                    b.HasIndex("CameraId", "HourUtc", "PersonId")
+                        .IsUnique();
+
+                    b.HasIndex("PersonId", "HourUtc");
+
+                    b.ToTable("PersonActivityHourly");
+                });
+
+            modelBuilder.Entity("LarisVMS.Core.Entities.PersonMergeRedirect", b =>
+                {
+                    b.Property<Guid>("OldPersonId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("MergedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid>("NewPersonId")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("OldPersonId");
+
+                    b.HasIndex("NewPersonId");
+
+                    b.ToTable("PersonMergeRedirects");
+                });
+
+            modelBuilder.Entity("LarisVMS.Core.Entities.PersonReferenceFace", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("AddedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<byte[]>("Embedding")
+                        .IsRequired()
+                        .HasColumnType("longblob");
+
+                    b.Property<string>("EmbeddingModel")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<double>("Quality")
+                        .HasColumnType("double");
+
+                    b.Property<long?>("SourceFaceId")
+                        .HasColumnType("bigint");
+
+                    b.Property<byte[]>("Thumbnail")
+                        .HasColumnType("longblob");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PersonId");
+
+                    b.ToTable("PersonReferenceFaces");
                 });
 
             modelBuilder.Entity("LarisVMS.Core.Entities.PushSubscription", b =>
@@ -3315,6 +3585,25 @@ namespace LarisVMS.Infrastructure.MariaDb.Migrations
                     b.Navigation("AlertRule");
                 });
 
+            modelBuilder.Entity("LarisVMS.Core.Entities.AlertRulePerson", b =>
+                {
+                    b.HasOne("LarisVMS.Core.Entities.AlertRule", "AlertRule")
+                        .WithMany("People")
+                        .HasForeignKey("AlertRuleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("LarisVMS.Core.Entities.Person", "Person")
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("AlertRule");
+
+                    b.Navigation("Person");
+                });
+
             modelBuilder.Entity("LarisVMS.Core.Entities.AlertSubscription", b =>
                 {
                     b.HasOne("LarisVMS.Core.Entities.AlertRule", "AlertRule")
@@ -3474,6 +3763,23 @@ namespace LarisVMS.Infrastructure.MariaDb.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("LarisVMS.Core.Entities.Face", b =>
+                {
+                    b.HasOne("LarisVMS.Core.Entities.DetectedObject", "DetectedObject")
+                        .WithMany()
+                        .HasForeignKey("DetectedObjectId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("LarisVMS.Core.Entities.Person", "Person")
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("DetectedObject");
+
+                    b.Navigation("Person");
+                });
+
             modelBuilder.Entity("LarisVMS.Core.Entities.ManualRecording", b =>
                 {
                     b.HasOne("LarisVMS.Core.Entities.Camera", "Camera")
@@ -3539,6 +3845,17 @@ namespace LarisVMS.Infrastructure.MariaDb.Migrations
                     b.Navigation("BackupProxy");
 
                     b.Navigation("PrimaryProxy");
+                });
+
+            modelBuilder.Entity("LarisVMS.Core.Entities.PersonReferenceFace", b =>
+                {
+                    b.HasOne("LarisVMS.Core.Entities.Person", "Person")
+                        .WithMany("ReferenceFaces")
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Person");
                 });
 
             modelBuilder.Entity("LarisVMS.Core.Entities.ScheduleWindow", b =>
@@ -3660,6 +3977,8 @@ namespace LarisVMS.Infrastructure.MariaDb.Migrations
                 {
                     b.Navigation("Deliveries");
 
+                    b.Navigation("People");
+
                     b.Navigation("Subscriptions");
                 });
 
@@ -3695,6 +4014,11 @@ namespace LarisVMS.Infrastructure.MariaDb.Migrations
             modelBuilder.Entity("LarisVMS.Core.Entities.Node", b =>
                 {
                     b.Navigation("Cameras");
+                });
+
+            modelBuilder.Entity("LarisVMS.Core.Entities.Person", b =>
+                {
+                    b.Navigation("ReferenceFaces");
                 });
 
             modelBuilder.Entity("LarisVMS.Core.Entities.SiteMap", b =>

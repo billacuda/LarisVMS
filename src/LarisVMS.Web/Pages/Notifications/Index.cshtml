@@ -299,10 +299,11 @@ else
                     var t = type.value;
                     var detection = t === '@nameof(AlertConditionType.ObjectDetected)' || t === '@nameof(AlertConditionType.SpeedOver)';
                     var motion = t === '@nameof(AlertConditionType.MotionDetected)';
+                    var face = t === '@nameof(AlertConditionType.FaceRecognized)' || t === '@nameof(AlertConditionType.FaceUnknown)';
                     var lock = t === '@nameof(AlertConditionType.EvidenceLockExpiringSoon)' || t === '@nameof(AlertConditionType.EvidenceLockRemoved)';
                     var cameraOnly = t === '@nameof(AlertConditionType.CameraNotReporting)';
-                    var nodeCondition = !detection && !motion && !lock && !cameraOnly;
-                    var scoped = detection || motion || lock;
+                    var nodeCondition = !detection && !motion && !face && !lock && !cameraOnly;
+                    var scoped = detection || motion || face || lock;
                     document.getElementById('ownCameraField').hidden = !(scoped || cameraOnly);
                     document.getElementById('ownCameraEmpty').textContent = scoped ? '(any camera)' : '(choose a camera)';
                     document.getElementById('ownNodeField').hidden = !(nodeCondition || (scoped && !camera.value));
@@ -311,7 +312,7 @@ else
                     document.getElementById('ownThresholdField').hidden = t !== '@nameof(AlertConditionType.NodeStorageLow)';
                     document.getElementById('ownSpeedField').hidden = t !== '@nameof(AlertConditionType.SpeedOver)';
                     Array.prototype.forEach.call(document.querySelectorAll('[data-own-detection]'), function (el) { el.hidden = !detection; });
-                    Array.prototype.forEach.call(document.querySelectorAll('[data-own-event]'), function (el) { el.hidden = !(detection || motion); });
+                    Array.prototype.forEach.call(document.querySelectorAll('[data-own-event]'), function (el) { el.hidden = !(detection || motion || face); });
                     document.getElementById('ownZoneAny').textContent = motion ? larisvmsI18n.t('js.zones.wholeCamera') : larisvmsI18n.t('js.zones.anywhereInView');
                     document.getElementById('ownZoneHint').textContent = motion ? 'Server motion zones only. Pick a camera first.' : 'Pick a camera first.';
                     Array.prototype.forEach.call(zone.options, function (opt) {

@@ -21,7 +21,15 @@ public sealed record DetectionRule(
     TimeZoneInfo? TimeZone = null,
     // MotionDetected only: the server motion zone the motion has to come from (null = anywhere), and
     // its name for the message.
-    Guid? MotionZoneId = null, string? MotionZoneName = null);
+    Guid? MotionZoneId = null, string? MotionZoneName = null,
+    // FaceRecognized only: the people it fires for (empty = anyone named).
+    IReadOnlySet<Guid>? People = null);
+
+/// <summary>A face as FaceClusteringService settled it: the named person it is (null when nobody
+/// named), and whether it's confirmed unknown. ObjectX..H is the person's box, for zone filters.</summary>
+public sealed record FaceAlertEvent(long FaceId, Guid CameraId, long? SpanId, int TrackId, DateTime AtUtc,
+    Guid? PersonId, string? PersonName, bool Unknown,
+    double? ObjectX, double? ObjectY, double? ObjectW, double? ObjectH);
 
 /// <summary>Pure matching for detection and motion alerts (ObjectDetected / SpeedOver /
 /// MotionDetected) — which events and which objects in them a rule's filters accept. No database,
@@ -70,6 +78,25 @@ public static class DetectionAlertMatcher
         rule.Condition == AlertConditionType.MotionDetected
         && InScope(rule, m.CameraId)
         && (rule.MotionZoneId is not { } zoneId || m.ZoneId == zoneId);
+
+    /// <summary>A face rule's filters: an unknown face for FaceUnknown; a named person (one of the
+    /// rule's people, or anyone when it lists none) for FaceRecognized; then camera scope and zone
+    /// (the person's bottom centre, as for objects).</summary>
+    public static bool MatchesFace(DetectionRule rule, FaceAlertEvent f)
+    {
+        var condition = rule.Condition switch
+        {
+            AlertConditionType.FaceUnknown => f.Unknown,
+            AlertConditionType.FaceRecognized => f.PersonId is { } pid && f.PersonName is not null
+                && (rule.People is not { Count: > 0 } people || people.Contains(pid)),
+            _ => false,
+        };
+        if (!condition || !InScope(rule, f.CameraId)) return false;
+        if (!rule.HasZoneFilter) return true;
+        if (rule.ZonePolygon is not { Count: >= 3 } polygon) return false;
+        if (f is not { ObjectX: { } x, ObjectY: { } y, ObjectW: { } w, ObjectH: { } h }) return false;
+        return PointInPolygon(x + w / 2, y + h, polygon);
+    }
 
     private static bool InScope(DetectionRule rule, Guid cameraId) =>
         rule.CameraId is { } ruleCamera ? ruleCamera == cameraId : rule.ScopeCameraIds is null || rule.ScopeCameraIds.Contains(cameraId);

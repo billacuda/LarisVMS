@@ -8,6 +8,8 @@
 @inject ICameraService CameraService
 @inject ICameraAccessService CameraAccess
 @inject IViewService ViewService
+@inject IFaceService FaceService
+@inject Microsoft.AspNetCore.Authorization.IAuthorizationService AuthorizationService
 
 <PageTitle>@L["nav.activity"] - @AppName</PageTitle>
 
@@ -71,6 +73,33 @@ else
                 </div>
                 <div class="card-body py-2 small" id="activityFilter"><span class="text-muted">@L["common.loading"]</span></div>
             </div>
+            @* Faces: narrow Events and Scene to named people (Faces.View only) — see activity.js. *@
+            @if (NamedPeople.Count > 0)
+            {
+                <div class="card mt-3" id="activityPeopleCard">
+                    <div class="card-header py-2 d-flex align-items-center">
+                        <span class="fw-semibold small">👤 @L["activity.people"]</span>
+                        <button type="button" class="btn btn-link btn-sm p-0 ms-auto" id="activityPeopleClear">@L["common.clear"]</button>
+                    </div>
+                    <div class="card-body py-2 small">
+                        <div class="text-muted mb-1">@L["activity.peopleHint"]</div>
+                        <div style="max-height: 14rem; overflow-y: auto;">
+                            @foreach (var (id, name) in NamedPeople)
+                            {
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="activityPerson-@id" data-person="@id">
+                                    <label class="form-check-label" for="activityPerson-@id">@name</label>
+                                </div>
+                            }
+                        </div>
+                        <div class="form-check form-switch mt-2" id="activityPeoplePathsRow">
+                            <input class="form-check-input" type="checkbox" role="switch" id="activityPeoplePaths">
+                            <label class="form-check-label" for="activityPeoplePaths">@L["activity.showPaths"]</label>
+                        </div>
+                        <div class="text-muted d-none" id="activityPeoplePathsNote" role="status"></div>
+                    </div>
+                </div>
+            }
             @* Speeds view only — see activity.js. *@
             <div class="card d-none" id="activitySpeedCard">
                 <div class="card-header py-2"><span class="fw-semibold small">@L["activity.speeds"]</span></div>
@@ -184,6 +213,7 @@ else
     private Guid? SelectedCameraId { get; set; }
     private bool AllCameras { get; set; }
     private string ConfigJson { get; set; } = "{}";
+    private List<(Guid Id, string Name)> NamedPeople { get; set; } = [];
 
     protected override async Task OnInitializedAsync()
     {
@@ -210,6 +240,9 @@ else
         if (CameraIdParam?.StartsWith("view:", StringComparison.OrdinalIgnoreCase) == true
             && Guid.TryParse(CameraIdParam[5..], out var viewId) && Views.Any(v => v.Id == viewId))
             SelectedViewKey = "view:" + viewId;
+
+        if ((await AuthorizationService.AuthorizeAsync(user, "Faces.View")).Succeeded)
+            NamedPeople = await FaceService.ListNamedAsync();
 
         // System.Text.Json's default encoder escapes <, > and &, so this is safe inside a <script> tag.
         ConfigJson = JsonSerializer.Serialize(new

@@ -25,6 +25,13 @@ public class EditModel(ICameraService cameraService, INodeService nodeService,
     [BindProperty] public Guid? Id { get; set; }
     [BindProperty] public string Name { get; set; } = string.Empty;
     [BindProperty] public string DeviceServiceUri { get; set; } = string.Empty;
+    /// <summary>"Onvif" (the default) or "Rtsp": how a new camera is added. An existing camera's is
+    /// fixed — whether it has a device service URL (Camera.IsRtspOnly).</summary>
+    [BindProperty] public string ConnectionType { get; set; } = "Onvif";
+    /// <summary>A camera added by RTSP URL: its stream addresses, without credentials.</summary>
+    [BindProperty] public string? MainStreamUri { get; set; }
+    [BindProperty] public string? SubStreamUri { get; set; }
+    public bool IsRtsp => ConnectionType == "Rtsp";
     [BindProperty] public Guid? NodeId { get; set; }
     [BindProperty] public string? Username { get; set; }
     [BindProperty] public string? Password { get; set; }
@@ -89,6 +96,13 @@ public class EditModel(ICameraService cameraService, INodeService nodeService,
     /// needs, and every frame above what it actually needs is wasted decode/preprocess/inference cost
     /// on this node and, for the external HTTP backend, on the far side of the network too.</summary>
     [BindProperty] public int? MaxFpsOverride { get; set; }
+
+    /// <summary>Faces.Enabled for this camera: "" = inherit, "True"/"False" = this camera's own.</summary>
+    [BindProperty] public string FaceDetectionOverride { get; set; } = "";
+    public bool EffectiveFaceDetection { get; set; }
+    /// <summary>Faces.Confidence for this camera, or null to inherit.</summary>
+    [BindProperty] public double? FaceConfidenceOverride { get; set; }
+    public double EffectiveFaceConfidence { get; set; } = LarisVMS.Core.FaceSettings.DefaultConfidence;
 
     public bool IsNew => Id is null;
 
@@ -166,6 +180,7 @@ public class EditModel(ICameraService cameraService, INodeService nodeService,
             IsEnabled = camera.IsEnabled;
             Capabilities = camera.Capabilities;
             Streams = camera.Streams.ToList();
+            LoadConnection(camera);
             QuotaGb = camera.QuotaBytes is { } q ? Math.Round(q / 1024m / 1024 / 1024, 2) : null;
             VideoSourceToken = camera.VideoSourceToken;
             IntegrationKey = camera.IntegrationKey;
@@ -184,6 +199,54 @@ public class EditModel(ICameraService cameraService, INodeService nodeService,
 
         return Page();
     }
+
+    /// <summary>A saved camera's connection: ONVIF, or the RTSP addresses it was added with.</summary>
+    private void LoadConnection(Camera camera)
+    {
+        ConnectionType = camera.IsRtspOnly ? "Rtsp" : "Onvif";
+        if (!camera.IsRtspOnly) return;
+        MainStreamUri = camera.Streams.FirstOrDefault(s => s.Role == CameraStreamRole.Main)?.RtspUri;
+        SubStreamUri = camera.Streams.FirstOrDefault(s => s.Role == CameraStreamRole.Sub)?.RtspUri;
+    }
+
+    /// <summary>Test stream: an RTSP DESCRIBE of the addresses typed in, without saving anything.
+    /// Answers JSON for the page's script, so the form (and the password typed into it) stays as it
+    /// is. Editing a camera, a blank password uses the saved one if the host is unchanged.</summary>
+    public async Task<IActionResult> OnPostTestStreamAsync()
+    {
+        if (string.IsNullOrWhiteSpace(MainStreamUri))
+            return new JsonResult(new { ok = false, messages = new[] { Loc.T("server.camera.rtspUrlInvalid") } });
+        try
+        {
+            var results = await cameraService.TestRtspStreamsAsync(MainStreamUri, SubStreamUri, Username, Password, Id);
+            var messages = results.Select(r => r.Result.Ok
+                ? Loc.T("cameras.edit.testStreamOk", new { stream = r.Role, codec = CodecLabel(r.Result.VideoCodec), audio = AudioLabel(r.Result.AudioCodec) })
+                : Loc.T("server.camera.rtspStreamFailed", new { stream = r.Role, error = r.Result.Error })).ToList();
+            return new JsonResult(new { ok = results.All(r => r.Result.Ok), messages });
+        }
+        catch (Exception ex)
+        {
+            // Always JSON: the button's script reads the answer, so an error page would only show as
+            // a parse error.
+            return new JsonResult(new { ok = false, messages = new[] { LarisVMS.Web.Helpers.UserFacingError.Message(ex) } });
+        }
+    }
+
+    private static string CodecLabel(string? codec) => codec switch
+    {
+        "h264" => "H.264",
+        "hevc" => "H.265",
+        null => "?",
+        _ => codec,
+    };
+
+    private static string AudioLabel(string? codec) => codec switch
+    {
+        null => Loc.T("cameras.edit.testStreamNoAudio"),
+        "aac" => Loc.T("cameras.edit.testStreamAudio", new { codec = "AAC" }),
+        "pcm_alaw" or "pcm_mulaw" => Loc.T("cameras.edit.testStreamAudio", new { codec = "G.711" }),
+        _ => Loc.T("cameras.edit.testStreamAudio", new { codec }),
+    };
 
     /// <summary>Retention + M8 recording-mode fields (Recording.Mode, MotionPreRollSeconds,
     /// MotionPostRollSeconds) — the "own override" + "effective resolved value" pair every
@@ -263,6 +326,13 @@ public class EditModel(ICameraService cameraService, INodeService nodeService,
         MaxFpsOverride = int.TryParse(ownMaxFps, out var maxFps) ? maxFps : null;
         EffectiveMaxFps = await settings.GetAsync("Detection.MaxFps", 7, cameraId: cameraId, nodeId: nodeId);
 
+        FaceDetectionOverride = await settings.GetOwnOverrideAsync(SettingScope.Camera, cameraId, LarisVMS.Core.FaceSettings.EnabledKey) is { } ownFaces
+            && bool.TryParse(ownFaces, out var facesOn) ? facesOn.ToString() : "";
+        EffectiveFaceDetection = await settings.GetAsync(LarisVMS.Core.FaceSettings.EnabledKey, false, cameraId: cameraId, nodeId: nodeId);
+        var ownFaceConfidence = await settings.GetOwnOverrideAsync(SettingScope.Camera, cameraId, LarisVMS.Core.FaceSettings.ConfidenceKey);
+        FaceConfidenceOverride = double.TryParse(ownFaceConfidence, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fc) ? fc : null;
+        EffectiveFaceConfidence = await settings.GetAsync(LarisVMS.Core.FaceSettings.ConfidenceKey, LarisVMS.Core.FaceSettings.DefaultConfidence, cameraId: cameraId, nodeId: nodeId);
+
         var zones = await zoneService.ListAsync(cameraId);
         HasServerMotionZone = zones.Any(z => z.Kind == ZoneKind.ServerMotion && z.IsEnabled);
 
@@ -290,8 +360,10 @@ public class EditModel(ICameraService cameraService, INodeService nodeService,
                 // is first added. No initial group here — group membership is set up afterward on
                 // Cameras/Groups; every camera picks up the built-in "All Cameras" group regardless
                 // (CameraService.AddAsync).
-                var camera = await cameraService.AddAsync(new AddCameraRequest(Name, DeviceServiceUri, Username, Password,
-                    GroupId: null));
+                var camera = await cameraService.AddAsync(IsRtsp
+                    ? new AddCameraRequest(Name, string.Empty, Username, Password, GroupId: null,
+                        MainStreamUri: MainStreamUri ?? string.Empty, SubStreamUri: SubStreamUri)
+                    : new AddCameraRequest(Name, DeviceServiceUri, Username, Password, GroupId: null));
                 if (NodeId is not null)
                     await nodeService.AssignCameraAsync(camera.Id, NodeId);
                 await LogAsync("Camera.Create", $"{Name} ({camera.Id})");
@@ -312,12 +384,24 @@ public class EditModel(ICameraService cameraService, INodeService nodeService,
 
             var motionDetectionSource = Enum.TryParse<MotionDetectionSource>(MotionDetectionSourceOverride, out var mds) ? mds : (MotionDetectionSource?)null;
 
+            var rtspCamera = before?.IsRtspOnly == true;
+            // A camera added by RTSP URL has no device service URL; an empty main address would mean
+            // "unchanged" to UpdateAsync, so it's refused here instead.
+            if (rtspCamera && string.IsNullOrWhiteSpace(MainStreamUri))
+                throw new ArgumentException(Loc.T("server.camera.rtspUrlInvalid"));
             await cameraService.UpdateAsync(Id.Value, Name, NodeId, Username, Password, IsEnabled, quotaBytes,
-                DeviceServiceUri, AiDetectionEnabled, motionDetectionSource, ServerMotionEnabled);
+                rtspCamera ? null : DeviceServiceUri, AiDetectionEnabled, motionDetectionSource, ServerMotionEnabled,
+                mainStreamUri: rtspCamera ? MainStreamUri : null, subStreamUri: rtspCamera ? SubStreamUri ?? string.Empty : null);
+
+            // Stream addresses as saved, not as typed: one typed with a password in it is stored without.
+            var after = rtspCamera ? await cameraService.GetAsync(Id.Value) : null;
+            string? StreamUri(Camera? c, CameraStreamRole role) => c?.Streams.FirstOrDefault(s => s.Role == role)?.RtspUri;
 
             var details = AuditDiff.Build(
                 AuditDiff.Of("Name", before?.Name, Name),
-                AuditDiff.Of("Device service URL", before?.DeviceServiceUri, DeviceServiceUri),
+                AuditDiff.Of("Device service URL", rtspCamera ? null : before?.DeviceServiceUri, rtspCamera ? null : DeviceServiceUri),
+                AuditDiff.Of("Main stream URL", StreamUri(rtspCamera ? before : null, CameraStreamRole.Main), StreamUri(after, CameraStreamRole.Main)),
+                AuditDiff.Of("Sub stream URL", StreamUri(rtspCamera ? before : null, CameraStreamRole.Sub), StreamUri(after, CameraStreamRole.Sub)),
                 AuditDiff.Of("Node", NodeName(before?.NodeId), NodeName(NodeId)),
                 AuditDiff.Of("Enabled", before?.IsEnabled.ToString(), IsEnabled.ToString()),
                 AuditDiff.Of("Quota", QuotaText(before?.QuotaBytes), QuotaText(quotaBytes)),
@@ -381,6 +465,15 @@ public class EditModel(ICameraService cameraService, INodeService nodeService,
             var clampedMaxFpsOverride = MaxFpsOverride is { } mf ? Math.Clamp(mf, 0, 60) : (int?)null;
             await settings.SetOverrideAsync(SettingScope.Camera, Id.Value, "Detection.MaxFps",
                 clampedMaxFpsOverride?.ToString(), User.Identity?.Name);
+            // Faces: same clamps NodeService.GetConfigAsync applies.
+            await settings.SetOverrideAsync(SettingScope.Camera, Id.Value, LarisVMS.Core.FaceSettings.EnabledKey,
+                FaceDetectionOverride is "True" or "False" ? FaceDetectionOverride : null, User.Identity?.Name);
+            await settings.SetOverrideAsync(SettingScope.Camera, Id.Value, LarisVMS.Core.FaceSettings.ConfidenceKey,
+                FaceConfidenceOverride is { } fco ? Math.Clamp(fco, 0.05, 0.99).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) : null,
+                User.Identity?.Name);
+            // The minimum face size is global only now: clear a per-camera value left from before.
+            await settings.SetOverrideAsync(SettingScope.Camera, Id.Value, LarisVMS.Core.FaceSettings.MinRecognitionPxKey,
+                null, User.Identity?.Name);
             return Redirect("/Cameras");
         }
         catch (Exception ex)
@@ -444,6 +537,7 @@ public class EditModel(ICameraService cameraService, INodeService nodeService,
             IsEnabled = camera.IsEnabled;
             Capabilities = camera.Capabilities;
             Streams = camera.Streams.ToList();
+            LoadConnection(camera);
             QuotaGb = camera.QuotaBytes is { } q ? Math.Round(q / 1024m / 1024 / 1024, 2) : null;
             VideoSourceToken = camera.VideoSourceToken;
             IntegrationKey = camera.IntegrationKey;

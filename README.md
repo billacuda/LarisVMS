@@ -8,7 +8,7 @@ of both. Live view, playback, and administration all run in the browser, on desk
   <a href="https://www.buymeacoffee.com/billacuda"><img src="https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20coffee&emoji=%E2%98%95&slug=billacuda&button_colour=5F7FFF&font_colour=ffffff&font_family=Cookie&outline_colour=000000&coffee_colour=FFDD00" alt="Buy me a coffee" height="50" /></a>
 </p>
 
-**Current version: [0.223.2](CHANGELOG.md)**
+**Current version: [0.224.0](CHANGELOG.md)**
 
 📖 **[Documentation](https://www.larisvms.com/docs/)**: how to install, set up, and use LarisVMS. Worth a
 read before you install.
@@ -23,6 +23,7 @@ read before you install.
 
 **Cameras**
 - ONVIF discovery (WS-Discovery) and capability probing (Profiles S/T/G/M), with optional daily re-probing.
+- Cameras without ONVIF added by their RTSP stream address instead, with a **Test stream** check of the address, credentials, and codecs.
 - Main and Sub stream selection, per-stream enable and rename, H.264 and HEVC, with audio.
 - Change a camera's own stream, image, and audio settings over ONVIF (codec, resolution, frame rate, bitrate, CBR/VBR, day/night, WDR, and more), one camera at a time or in bulk for cameras of the same model.
 - A camera list that can be filtered by any column, with per-user column choices.
@@ -54,6 +55,12 @@ read before you install.
 - Privacy masks that black out areas in recordings, live view, snapshots, and exports, plus per-export redaction.
 - Activity heatmaps of when events happen on a camera or across all cameras, from 24 hours to a year.
 - Scene heatmaps of where objects moved, or where motion happened, laid over the camera's picture (or one you upload), for one camera or every camera in a view.
+- AI accelerator modules (experimental): object detection on an Intel NPU, a Google Coral Edge TPU, or a Hailo-8/8L.
+
+**Faces and people**
+- Optional face detection and recognition per camera, with one clear face kept for each person on each pass, read at the camera's full resolution.
+- People: alike faces grouped into people you can name, merge, split, hide, or add from a photo, with where and when each was seen.
+- Face alerts for a known person arriving or an unknown person, names on snapshots and live video, and Activity and Scene narrowed to chosen people.
 
 **Viewing**
 - Saved camera-wall views with drag-and-drop layout, a fullscreen kiosk mode, and rotation, kept in folders: your Private views, and a folder for each role, with a right-click menu and drag and drop. Admins can let one role open another role's views.
@@ -75,7 +82,7 @@ read before you install.
 - Roles, a permissions matrix, and per-camera/group access control, with auto-expiring role assignments and PTZ priority between roles.
 - Sign-in with local accounts, Active Directory (LDAPS, with AD groups synced to roles), or Google (Gmail or Google Workspace accounts an admin links). Microsoft Entra ID sign-in is also available but hasn't been tested yet.
 - Optional two-factor sign-in for local and Active Directory accounts.
-- Alert rules that watch a camera or node, or fire on detected objects and speeds, sent by email (SMTP, Microsoft Graph, Gmail), webhook, ntfy, Pushover, Slack, and Teams.
+- Alert rules that watch a camera or node, or fire on detected objects, faces, and speeds, sent by email (SMTP, Microsoft Graph, Gmail), webhook, ntfy, Pushover, Slack, and Teams.
 - Personal notifications: people subscribe to shared rules or make their own (a camera, a node, or everything; certain hours), delivered by email or to the browser while LarisVMS is open (on-premises), through Web Push, or through Firebase Cloud Messaging.
 - Audit log, system logs, scheduled database backups, and a customizable dashboard of widgets, each with a full report: per-camera fps, bitrate, and reconnects, per-node CPU, memory, network, fps, and detection counts, recent alerts, latest detections, and more.
 - Manual recording from a live tile or the API, for one camera or a whole view, including cameras that otherwise only show live video.
@@ -95,7 +102,7 @@ read before you install.
 |---|---|---|
 | **LarisVMS Web** | Windows service or systemd service (Kestrel, HTTPS) | Web UI, REST API, and node control plane. Stores configuration in SQL Server or MariaDB. |
 | **LarisVMS Node** | Windows service or systemd service, one per recording machine | Ingests RTSP, writes segments, enforces retention, runs motion detection, serves live and playback video. |
-| **LarisVMS Vision Service** | Child process of a node (optional) | GPU/CPU object detection. It's isolated, so a driver fault never stops recording. |
+| **LarisVMS Vision Service** | Child process of a node (optional) | GPU/CPU object and face detection. It's isolated, so a driver fault never stops recording. |
 | **LarisVMS Proxy** | Windows service or systemd service (optional) | Relays video between browsers and nodes, for remote sites or low-bandwidth links. |
 
 Settings are inherited **global → node → camera**, and the most specific value wins.
@@ -111,10 +118,10 @@ proxy the one for its own OS.
   - 64-bit (x86_64) Linux with systemd: Ubuntu 22.04, 24.04, or 26.04, Debian 12 or 13, or Rocky Linux 9 or 10. Other RHEL 9 or 10 rebuilds should work the same way as Rocky.
 - **Server:** SQL Server (Express works) using SQL or Integrated authentication. A Linux server must use a SQL login. Building from source also needs the [.NET 10 SDK](https://dotnet.microsoft.com/download); the MSIs and Linux packages don't need any .NET runtime.
 - **MariaDB:** MariaDB 10.11 or later can be used instead of SQL Server, with a MariaDB user and password. Built-in backups need the MariaDB client tools (`mariadb-dump`) on the LarisVMS server.
-- **.NET version:** developed with the .NET SDK 10.0.404. The 0.223.2 installers were built with it and include the .NET 10.0.15 runtime (ASP.NET Core 10.0.15).
+- **.NET version:** developed with the .NET SDK 10.0.405. The 0.224.0 installers were built with it and include the .NET 10.0.16 runtime (ASP.NET Core 10.0.16).
 - **Each recorder node:** [FFmpeg](https://ffmpeg.org/). On Windows, `winget install ffmpeg --scope machine`. On Linux, the node package installs it from your distro (on Rocky, from RPM Fusion; see [Installing on Linux](#-installing-on-linux)). ffmpeg 7.1 (Debian 13, and the Docker node image) loses AAC audio when copying it from a camera, so nodes with it re-encode the audio.
 - **LarisVision (optional):** a GPU and its driver, or CPU only. NVIDIA additionally needs CUDA 12.8 or newer 12.x and cuDNN 9.x if you want CUDA or TensorRT acceleration. Otherwise DirectML (Windows) and OpenVINO (Intel) work out of the box. See [GPU requirements](#gpu-requirements).
-- **Cameras:** ONVIF Profile S or T.
+- **Cameras:** ONVIF Profile S or T, or any camera with an RTSP stream, in H.264 or HEVC.
 - **Browser:** a current Chrome, Edge, Firefox, or Safari. HEVC playback depends on browser support. On phones, Chrome (Android) or Safari (iOS).
 
 ### 🖥️ Hardware
@@ -168,9 +175,9 @@ Double-click an installer to be prompted for its settings, or pass them on the c
 ### 🌐 1. Install the web server
 
 ```powershell
-msiexec /i LarisVMS-Web-0.223.2-x64.msi
+msiexec /i LarisVMS-Web-0.224.0-x64.msi
 # silent, with a certificate:
-msiexec /i LarisVMS-Web-0.223.2-x64.msi HTTPSPORT=8444 CERTPATH=C:\certs\vms.pfx CERTPASSWORD=secret /qn
+msiexec /i LarisVMS-Web-0.224.0-x64.msi HTTPSPORT=8444 CERTPATH=C:\certs\vms.pfx CERTPASSWORD=secret /qn
 ```
 
 | Property | Default | Purpose |
@@ -193,7 +200,7 @@ Pointing the wizard at an existing LarisVMS database, for example when reinstall
 Install [FFmpeg](https://ffmpeg.org/) on each recording machine first (`winget install ffmpeg --scope machine`), then:
 
 ```powershell
-msiexec /i LarisVMS-Node-0.223.2-x64.msi SERVERURL=https://<server>:8444 REGISTRATIONKEY=<key> STORAGEROOT=D:\Recordings /qn
+msiexec /i LarisVMS-Node-0.224.0-x64.msi SERVERURL=https://<server>:8444 REGISTRATIONKEY=<key> STORAGEROOT=D:\Recordings /qn
 ```
 
 | Property | Default | Purpose |
@@ -213,14 +220,14 @@ The node registers itself and appears under **Nodes**.
 ### 🔀 4. Install media proxies (optional)
 
 ```powershell
-msiexec /i LarisVMS-Proxy-0.223.2-x64.msi SERVERURL=https://<server>:8444 REGISTRATIONKEY=<key> CLIENTPORT=4443 /qn
+msiexec /i LarisVMS-Proxy-0.224.0-x64.msi SERVERURL=https://<server>:8444 REGISTRATIONKEY=<key> CLIENTPORT=4443 /qn
 ```
 
 Properties: `SERVERURL`, `REGISTRATIONKEY`, `CLIENTPORT` (default 4443), `CLIENTENDPOINTHOST`, `CLIENTPFXPATH`, `CLIENTPFXPASSWORD`, `CLIENTALLOWINSECURE`, `INSECURETLS`, `SERVICEACCOUNT`, `SERVICEPASSWORD`, `INSTALLFOLDER`, with the same meanings as for the node.
 
 ### 📷 5. Add cameras
 
-Use **Cameras → Discover**, or add a camera by its ONVIF device service URL. Then assign each camera to a recorder node. For everything else, open **Help** in the sidebar.
+Use **Cameras → Discover**, or add a camera by its ONVIF device service URL. A camera without ONVIF can be added by its RTSP stream address instead (**Connect with → RTSP URL**), and **Test stream** checks it before you save. Then assign each camera to a recorder node. For everything else, open **Help** in the sidebar.
 
 ### 📱 6. Use it on your phone (optional)
 
@@ -245,8 +252,8 @@ sudo dnf install -y "https://mirrors.rpmfusion.org/free/el/rpmfusion-free-releas
 ### 🌐 1. Install the web server
 
 ```bash
-sudo apt install ./larisvms-web_0.223.2.*-1_amd64.deb      # Ubuntu, Debian
-sudo dnf install ./larisvms-web-0.223.2.*-1.x86_64.rpm     # Rocky
+sudo apt install ./larisvms-web_0.224.0.*-1_amd64.deb      # Ubuntu, Debian
+sudo dnf install ./larisvms-web-0.224.0.*-1.x86_64.rpm     # Rocky
 ```
 
 The service starts straight away. Open `https://<server>:8444/` and run the
@@ -270,7 +277,7 @@ Then run `sudo systemctl restart larisvms-web`. `appsettings.Production.json` an
 ### 📹 2. Install recorder nodes
 
 ```bash
-sudo apt install ./larisvms-node_0.223.2.*-1_amd64.deb     # or: sudo dnf install ./larisvms-node-0.223.2.*-1.x86_64.rpm
+sudo apt install ./larisvms-node_0.224.0.*-1_amd64.deb     # or: sudo dnf install ./larisvms-node-0.224.0.*-1.x86_64.rpm
 sudo larisvms-node setup --server-url https://<server>:8444 --registration-key <key>
 ```
 
@@ -294,7 +301,7 @@ AI detection models go in `/var/lib/larisvms/models`.
 ### 🔀 3. Install media proxies (optional)
 
 ```bash
-sudo apt install ./larisvms-proxy_0.223.2.*-1_amd64.deb    # or: sudo dnf install ./larisvms-proxy-0.223.2.*-1.x86_64.rpm
+sudo apt install ./larisvms-proxy_0.224.0.*-1_amd64.deb    # or: sudo dnf install ./larisvms-proxy-0.224.0.*-1.x86_64.rpm
 sudo larisvms-proxy setup --server-url https://<server>:8444 --registration-key <key> --client-port 4443
 ```
 
@@ -324,7 +331,7 @@ release's Linux packages:
 | `ghcr.io/billacuda/larisvms-node` `:<version>-tensorrt` | The same as `-cuda`, plus TensorRT 10 (larger again). |
 | `ghcr.io/billacuda/larisvms-proxy` | A media proxy. |
 
-Each is tagged with its version (`0.223.2`), its minor version (`0.223`), and `latest`; the node's GPU
+Each is tagged with its version (`0.224.0`), its minor version (`0.224`), and `latest`; the node's GPU
 images also have `cuda` and `tensorrt` for the newest release. `edge`, `edge-cuda`, and `edge-tensorrt`,
 where present, are test builds made between releases.
 
@@ -583,6 +590,15 @@ motion, camera events, and vendor integrations. The node package includes the CP
   `DetectionModels:yolox:<size>-sha256` to have the mirrored file checked too. For D-FINE, export one with [`tools/export-models`](tools/export-models/). For a custom model,
   place any `.onnx` file in `C:\ProgramData\LarisVMS\models` (Windows) or `/var/lib/larisvms/models`
   (Linux) on the node, with an optional same-named `.json` file describing its decoder and labels.
+- **Faces** use YuNet (MIT) to find faces and AuraFace (Apache-2.0) to recognize them, downloaded from
+  the server when first needed. Your own face models, such as InsightFace buffalo_l, go in the
+  `models/faces` folder. Faces run on the GPU or CPU, never on an accelerator module.
+- **AI accelerator modules (experimental)** are chosen under the node's **Accelerator** setting, never
+  by Auto: an Intel NPU (Core Ultra, through OpenVINO), a Google Coral Edge TPU (USB, PCIe, or M.2),
+  or a Hailo-8 or Hailo-8L. Coral and Hailo are Linux only. The Coral has a built-in model (SSDLite
+  MobileDet), downloaded on first use, and the Docker node image includes its runtime. For the Hailo,
+  bring your own `.hef`. One module serves all of a node's cameras, dropping frames rather than falling
+  behind.
 
 ### GPU requirements
 
@@ -642,9 +658,10 @@ machines, and you own them: nobody else can see them.
   is out, and shows a notice in the top bar when there is one. It's a plain request for the public
   releases list that sends nothing about your install. Turn it off under **Nodes → Updates and registration →
   New versions**.
-- **One other download.** The first time AI detection uses a built-in YOLOX model, the server
-  downloads it from the YOLOX project's GitHub releases. Place the model files on the server yourself
-  to avoid it.
+- **Model downloads.** The first time AI detection uses a built-in model, the server downloads it
+  once: YOLOX from the YOLOX project's GitHub releases, the YuNet and AuraFace face models from
+  Hugging Face, and the Coral model from Google's Coral repository on GitHub. Each is checked against
+  a pinned SHA-256. Place the model files on the server yourself to avoid it.
 - **Everything else stays local.** Otherwise LarisVMS only talks to your cameras, your own server
   with its nodes and proxies, and services you set up yourself, such as email, alert channels, Entra ID
   or Google sign-in, and an MQTT broker for Home Assistant.
@@ -659,7 +676,7 @@ machines, and you own them: nobody else can see them.
 
 ## 🔨 Building from source
 
-Developed and built with the .NET SDK 10.0.404. `global.json` sets that as the minimum: it or any newer .NET 10 SDK builds LarisVMS, and the newest one installed is used. A newer major version (.NET 11) isn't picked up on its own, so a build doesn't change under you. Get it from the [.NET 10 downloads](https://dotnet.microsoft.com/download/dotnet/10.0); `dotnet --list-sdks` shows which you have.
+Developed and built with the .NET SDK 10.0.405. `global.json` sets that as the minimum: it or any newer .NET 10 SDK builds LarisVMS, and the newest one installed is used. A newer major version (.NET 11) isn't picked up on its own, so a build doesn't change under you. Get it from the [.NET 10 downloads](https://dotnet.microsoft.com/download/dotnet/10.0); `dotnet --list-sdks` shows which you have.
 
 ```powershell
 dotnet tool restore
@@ -687,7 +704,7 @@ the Linux `.deb` and `.rpm` packages too, which needs [nFPM](https://nfpm.gorele
 Building, testing, and packaging also work on Linux (x86_64), which is how CI builds the Linux
 packages. You need:
 
-- the [.NET SDK 10.0.404](https://learn.microsoft.com/dotnet/core/install/linux) or a newer 10.0 SDK,
+- the [.NET SDK 10.0.405](https://learn.microsoft.com/dotnet/core/install/linux) or a newer 10.0 SDK,
 - [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-linux)
   (`pwsh`) for the build scripts (version checks, signing, and the language file checks),
 - [nFPM](https://nfpm.goreleaser.com/install/) to package,
@@ -744,28 +761,15 @@ tools/export-models         Python: exports detection models to ONNX
 
 ## ⚠️ Known limitations
 
-- Camera-side motion zones can be configured, but aren't active yet.
+- Cameras added by RTSP URL instead of ONVIF have no PTZ, camera events, device settings, or ONVIF two-way audio.
+- Linux and the Docker images run on x86_64 only (no ARM yet), and Linux installs from downloaded packages: there's no apt or dnf repository yet, so the web server is upgraded by hand.
+- GPU acceleration on Linux and in Docker (NVIDIA and Intel) hasn't been tested on real hardware yet. On Linux, AMD GPUs don't accelerate LarisVision, which runs on the CPU there.
+- AI accelerator modules (Intel NPU, Coral, and Hailo) are experimental and haven't been tested on real hardware yet.
 - Cameras with a privacy mask are re-encoded, which uses CPU or GPU time on their node.
-- Speeds from speed traps are estimates. Their accuracy depends on the measured distance between the lines, the camera's angle, and its frame rate.
-- Object colors are best-effort guesses. Complex scenes and lighting (shade, headlights, white balance) can give inaccurate colors, and none are recorded while a camera is in black-and-white night mode.
 - Exported files aren't encrypted, even from cameras whose footage is.
-- Bounding boxes from the camera's own analytics aren't shown; only LarisVision draws boxes.
-- Face detection and object appeared/missing events come from the camera's own analytics. LarisVision doesn't detect these on its own yet.
-- A moving object hidden for more than about 30 analysed frames (around 5 seconds at 6 fps), or one that comes back out going a different way, is counted as a new object. A parked one is remembered about ten times longer.
-- Scene heatmaps use the camera's current framing. After a camera is moved or re-aimed, older heat no longer lines up with the picture until new history builds up.
-- HTTP/3 needs Windows 11, Windows Server 2022, or later; older versions use HTTP/2. On Linux, HTTP/3 needs Microsoft's `libmsquic` package; without it, the web server uses HTTP/2.
-- PTZ has not been tested against real PTZ hardware.
-- Accessibility hasn't been independently audited, and the player has no captions or audio description, because cameras don't record them.
-- Linux and the Docker images run on x86_64 only (no ARM yet), and Linux installs from downloaded packages (there's no apt or dnf repository yet, so the web server is upgraded by hand).
-- The Docker images haven't been tested with an NVIDIA GPU yet.
-- On Linux, AMD GPUs don't accelerate LarisVision (it runs on the CPU there), and NVIDIA and Intel GPU acceleration haven't been tested on real hardware yet.
-- A Linux web server can't use Integrated authentication for SQL Server (use a SQL login), and Active Directory sign-in on Linux needs LDAPS and a service account.
-- Microsoft Entra ID sign-in remains to be tested (there's no tenant to test it against), but should work. Local accounts, Active Directory (LDAPS), and Google sign-in are tested.
-- Slack and Teams alert channels haven't been tested against real workspaces yet.
-- Basic email works with SMTP. Graph API email hasn't been tested yet.
+- Speeds, object colors, and face matches are estimates: they depend on the camera's angle, lighting, and frame rate, and a speed trap's measured distance.
+- Not yet tested against real hardware or services: PTZ, Microsoft Entra ID sign-in, Microsoft Graph email, and the Slack and Teams alert channels.
 - Home Assistant support is experimental. [Feedback](https://github.com/billacuda/LarisVMS/discussions/new?category=general&title=Home%20Assistant%20feedback) on what you use it for and what goes wrong is welcome.
-- The standalone export player can't save a still frame: browsers block it for video opened from disk. Use a screenshot instead.
-- Some browsers can't play H.265 in the standalone export player; ask for the H.264 copy when exporting.
 
 ## 📄 License
 

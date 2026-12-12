@@ -33,6 +33,15 @@ Une détection n’alerte qu’une fois. Sur une règle qui surveille plusieurs 
 
 **Mouvement détecté** se déclenche quelques secondes après un mouvement, issu de la détection de mouvement du serveur ou des événements de mouvement propres à la caméra. Choisissez une caméra, les caméras d’un nœud, ou n’importe quelle caméra. Avec une seule caméra choisie, **Zone** la limite à l’une de ses zones **Mouvement du serveur** ; laissez **(toute la caméra)** pour un mouvement n’importe où. Les jours et heures **Actif** fonctionnent comme pour les alertes de détection. Une période de mouvement n’alerte qu’une fois, et le délai de répétition retient la suivante.
 
+### Alertes de visage
+
+Avec la [détection des visages](/Help/ai-detection#faces) activée, deux autres types de règles se déclenchent en quelques secondes quand quelqu’un entre dans le champ :
+
+- **Une personne connue arrive** : une personne que vous avez nommée est reconnue. Cochez les personnes à signaler, une ou plusieurs ; n’en cochez aucune pour toute personne nommée. Chaque personne a son propre délai de répétition, donc deux personnes qui arrivent ensemble déclenchent chacune une alerte.
+- **Personne inconnue** : un visage qui ne correspond à personne que vous avez nommé. L’alerte attend trois bonnes vues du visage (ou que la personne parte, si c’est avant), pour qu’une seule image floue ne la déclenche pas.
+
+Les deux peuvent être configurées en même temps, et toutes deux prennent la même **Caméra**, la même **Zone** (où se tient la personne) et les mêmes jours et heures **Active** que les alertes de détection. Une personne déclenche une seule alerte tant qu’elle reste dans le champ. Les alertes de visage nomment des personnes : elles ne sont proposées et envoyées qu’aux personnes ayant l’autorisation **Faces.View**.
+
 ### Canaux d’équipe
 
 Chaque règle peut aussi envoyer vers des listes d’e-mails, des webhooks, ntfy, Pushover, Slack et Teams. Activez un canal et renseignez ses champs. Un webhook envoie aussi ce qui a déclenché l’alerte, comme la caméra et l’objet détecté, ce que [Home Assistant](/Help/home-assistant#alerts-by-webhook) peut utiliser.

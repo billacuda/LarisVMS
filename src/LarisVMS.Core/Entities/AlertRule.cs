@@ -90,4 +90,7 @@ public class AlertRule
 
     public List<AlertDelivery> Deliveries { get; set; } = [];
     public List<AlertSubscription> Subscriptions { get; set; } = [];
+
+    /// <summary>FaceRecognized only: the people it fires for. Empty = anyone named.</summary>
+    public List<AlertRulePerson> People { get; set; } = [];
 }

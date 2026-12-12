@@ -15,6 +15,8 @@
 @inject IServiceScopeFactory ScopeFactory
 @inject ISettingsResolver Settings
 @inject ICameraAccessService CameraAccess
+@inject IFaceService FaceService
+@inject Microsoft.AspNetCore.Authorization.IAuthorizationService AuthorizationService
 
 <PageTitle>@L["nav.snapshots"] - @AppName</PageTitle>
 
@@ -168,6 +170,27 @@
                     <span>@SpeedUnits.Label(SpeedUnit)</span>
                 </div>
             </details>
+            @* People: snapshots in which one of the ticked people was recognized (Faces.View only). *@
+            @if (CanSeeFaces && NamedPeople.Count > 0)
+            {
+                var selectedPeople = SelectedPeople;
+                <details class="snapshot-color-filter mt-1" open="@(selectedPeople.Count > 0)">
+                    <summary class="small d-flex align-items-center gap-1">
+                        <span class="snapshot-tree-caret" aria-hidden="true">▸</span>👤 @L["snapshots.people"]
+                        @if (selectedPeople.Count > 0) { <span class="badge bg-primary ms-1">@selectedPeople.Count</span> }
+                    </summary>
+                    <div class="d-flex flex-column gap-1 mt-1 ms-3" style="max-height: 14rem; overflow-y: auto;">
+                        @foreach (var (pid, pname) in NamedPeople)
+                        {
+                            <div class="form-check mb-0">
+                                <input type="checkbox" class="form-check-input" id="person-@pid" name="people" value="@pid"
+                                       checked="@selectedPeople.Contains(pid)" form="snapshotFilterForm" />
+                                <label class="form-check-label small" for="person-@pid">@pname</label>
+                            </div>
+                        }
+                    </div>
+                </details>
+            }
         </div>
     </aside>
 
@@ -221,6 +244,21 @@
                         {
                             <span class="badge snapshot-color-badge" style="background-color: @color.SwatchHex; color: @color.TextHex;"
                                   title="@L["snapshots.detectedColor"]">@text@if (count > 1) {<span class="snapshot-badge-count">&times;@count</span>}</span>
+                        }
+                        @if (FaceNames.TryGetValue(s.Id, out var faceNames))
+                        {
+                            foreach (var person in faceNames)
+                            {
+                                if (person is { } named)
+                                {
+                                    <a class="badge bg-info text-dark text-decoration-none snapshot-person-badge" href="/People/@named.PersonId"
+                                       title="@L["snapshots.recognizedPerson"]">👤 @named.Name</a>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-light text-dark border snapshot-person-badge" title="@L["snapshots.unknownPersonHint"]">👤 @L["snapshots.unknownPerson"]</span>
+                                }
+                            }
                         }
                         @if (s.Objects.Where(o => o.SpeedKph is not null).Select(o => o.SpeedKph!.Value).DefaultIfEmpty().Max() is var fastest && fastest > 0)
                         {
@@ -285,6 +323,14 @@
     [SupplyParameterFromQuery(Name = "pants")] private string[]? Pants { get; set; }
     /// <summary>In the display unit (Detection.SpeedUnits).</summary>
     [SupplyParameterFromQuery(Name = "minSpeed")] private double? MinSpeedParam { get; set; }
+    [SupplyParameterFromQuery(Name = "people")] private Guid[]? People { get; set; }
+
+    // Faces: the people filter and name badges, only for someone with Faces.View; the badges also
+    // need Snapshots.ShowFaceNames on.
+    private bool CanSeeFaces { get; set; }
+    private List<(Guid Id, string Name)> NamedPeople { get; set; } = [];
+    private HashSet<Guid> SelectedPeople => CanSeeFaces ? [.. People ?? []] : [];
+    private Dictionary<long, List<(Guid PersonId, string Name)?>> FaceNames { get; set; } = [];
 
     private double? MinSpeed => MinSpeedParam is > 0 and < 1000 ? MinSpeedParam : null;
 
@@ -354,7 +400,8 @@
         var kindsQuery = Kinds is null ? "" : string.Concat(Kinds.Select(k => "&kinds=" + Uri.EscapeDataString(k)));
         var excludedLabelsQuery = ExcludedLabels is null ? "" : string.Concat(ExcludedLabels.Select(l => "&excludedLabels=" + Uri.EscapeDataString(l)));
         var colorQuery = string.Concat(ColorGroups.SelectMany(g => g.Selected.Select(c => $"&{g.Group}={c}")))
-            + (MinSpeed is { } ms ? $"&minSpeed={ms.ToString(System.Globalization.CultureInfo.InvariantCulture)}" : "");
+            + (MinSpeed is { } ms ? $"&minSpeed={ms.ToString(System.Globalization.CultureInfo.InvariantCulture)}" : "")
+            + string.Concat(SelectedPeople.Select(p => $"&people={p}"));
         // Absolute path, not a bare "?query" — App.razor's <base href="/"> makes the browser resolve a
         // relative query-only href against "/" (the Dashboard route), not the current page, so a bare
         // "?mode=..." pagination link silently sent every click to "/" instead of staying on /Snapshots.
@@ -421,9 +468,14 @@
         var toUtc = LocalDateFilter.EndOfDayUtc(To);
 
         SpeedUnit = await Settings.GetAsync(SpeedUnits.SettingKey, SpeedUnits.Default);
+        CanSeeFaces = (await AuthorizationService.AuthorizeAsync(user, "Faces.View")).Succeeded;
+        if (CanSeeFaces) NamedPeople = await FaceService.ListNamedAsync();
         Results = await TimelineService.GetSnapshotsAsync(cameraIds, fromUtc, toUtc, PageNumber < 1 ? 1 : PageNumber, PageSize, Kinds, ExcludedLabels,
             objectFilter: new SnapshotObjectFilter(KnownColors(Colors), KnownColors(Shirts), KnownColors(Pants),
-                MinSpeed is { } minSpeed ? SpeedUnits.ToKph(minSpeed, SpeedUnit) : null));
+                MinSpeed is { } minSpeed ? SpeedUnits.ToKph(minSpeed, SpeedUnit) : null,
+                SelectedPeople.Count > 0 ? [.. SelectedPeople] : null));
+        if (CanSeeFaces && await Settings.GetAsync(FaceSettings.SnapshotNamesKey, false))
+            FaceNames = await FaceService.NamesForSpansAsync([.. Results.Items.Where(i => i.IsAiDetection).Select(i => i.Id)]);
     }
 
     private async Task<List<Guid>> ResolveViewCameraIdsAsync(string userId, Guid viewId)

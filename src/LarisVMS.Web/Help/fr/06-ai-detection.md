@@ -152,6 +152,39 @@ La page **Modifier** d’une caméra peut choisir sa propre liste à la place de
 
 Le **seuil de gigue** est le plus petit mouvement en pixels qui compte, quelle que soit la taille de l’objet. En mode Hérité, le **rejet de la gigue des objets immobiles** lisse le tremblement d’un véhicule garé lointain ; il peut aussi maintenir comme immobile un objet réellement lent, c’est pourquoi il est désactivé par défaut. Il ne s’applique pas à Standard, qui gère lui-même le tremblement.
 
+## Visages
+
+La détection des visages cherche le visage de chaque personne suivie et reconnaît les personnes que vous avez nommées. Elle est désactivée par défaut : activez-la sous **Paramètres → Détection IA → Visages**, ou pour une caméra avec **Détection des visages** sur sa page **Modifier**. Elle ne fonctionne que sur les caméras dont la détection IA est activée, car elle cherche les visages sur les personnes que cette détection suit.
+
+- **Un visage par passage.** Tant qu’une personne est suivie, son visage est regardé plusieurs fois par seconde et seule la meilleure vue est gardée : la plus grande, la plus nette, la plus de face. Quelqu’un qui passe derrière un arbre et ressort sur le même trajet reste une seule personne, avec un seul visage, et non une pile de visages presque identiques.
+- **Pleine résolution.** Les images de détection ne font qu’environ 640 pixels de large, trop peu pour un visage à plus de quelques mètres. Une caméra avec les visages activés lit donc aussi son flux en pleine résolution (jusqu’à 1920 pixels) quelques fois par seconde, uniquement pour les visages. Les visages ont besoin de pixels : le flux **Principal**, ou un flux secondaire d’au moins 720p (**Flux de détection** sur la page **Modifier** de la caméra), donne les meilleurs résultats. **Plus petit visage reconnu** (40 pixels par défaut) ignore les visages trop petits pour être distingués ; ils comptent quand même comme un visage.
+- **Regroupement.** Les visages qui se ressemblent sont regroupés automatiquement en personnes, comme le font les applications photo. Un groupe se forme dès que trois visages semblables sont trouvés (**Visages pour créer un groupe**), et **Distance de regroupement** fixe à quel point ils doivent se ressembler.
+- **Nommer.** La page **Personnes** montre chaque groupe. Donnez-lui un nom : cette personne est alors reconnue sur chaque caméra, en direct, dans les instantanés, sur la page Activité et dans les alertes. **Ajouter une personne à partir d’une photo** nomme quelqu’un avant même qu’il passe devant une caméra.
+- **Corriger les erreurs.** Si une personne apparaît en plusieurs groupes (par exemple un le jour et un la nuit en infrarouge), fusionnez-les : chacune de ses apparences compte alors comme cette seule personne. Chaque personne garde jusqu’à 20 visages de référence, choisis pour couvrir ses différentes apparences (jusqu’à 40 pour une personne fusionnée), afin que chacune soit reconnue. Sur la page d’une personne, cochez des visages pour les déplacer vers quelqu’un d’autre, ou marquez-les **Pas cette personne** : le regroupement ne les y remettra pas. **Peut-être la même personne** propose des groupes à fusionner.
+- **Noms sur les instantanés et la vidéo en direct.** Activez **Noms sur les instantanés** pour afficher qui a été reconnu sur chaque instantané, et filtrer les instantanés par personne. En direct, **Noms** (à côté de En mouvement, Immobile et Couleur) indique les personnes reconnues au-dessus de leur visage.
+- **Activité.** Sur la page **Activité**, cochez des personnes sous **Personnes** pour ne voir que quand et où elles ont été vues. Sous **Scène**, **Afficher leurs trajets** trace les trajets parcourus sur la carte de chaleur, tant que ces enregistrements sont gardés.
+- **Qui peut le voir.** L’autorisation **Faces.View** affiche les personnes, les noms, les badges et leur activité. **Faces.Edit** les nomme, les fusionne, les déplace et les supprime. Pour toute personne sans Faces.View, le serveur retire les noms au lieu de seulement les masquer. Nommer, fusionner et supprimer sont inscrits au journal d’audit.
+- **Combien de temps les visages sont gardés.** Les visages partent avec leurs enregistrements. **Garder les visages inconnus** garde plutôt les visages des personnes que personne n’a nommées pendant ce nombre de jours (0 les garde aussi longtemps que les enregistrements). Les visages de référence d’une personne nommée restent jusqu’à ce que vous la supprimiez. Les miniatures des visages sont stockées dans la base de données du serveur.
+- **Masques de confidentialité.** Un visage dans une zone de confidentialité n’est jamais gardé.
+
+La reconnaissance faciale produit des données biométriques. Dans de nombreux pays (le RGPD dans l’UE et au Royaume-Uni, le BIPA de l’Illinois, et d’autres), son enregistrement exige une base légale, une information ou un consentement. Vérifiez ce qui s’applique à vous avant de l’activer, et gardez **Garder les visages inconnus** court.
+
+## Modèles de visage
+
+Deux modèles sont intégrés et se téléchargent depuis le serveur la première fois qu’un enregistreur en a besoin (le serveur a besoin d’un accès sortant à Hugging Face une fois, ou copiez les fichiers dans son dossier `detection-models`) :
+
+- **yunet** trouve les visages : YuNet d’OpenCV (licence MIT), environ 230 Ko, assez rapide sur un processeur.
+- **auraface** les reconnaît : AuraFace v1 de fal (Apache 2.0), un modèle de type ArcFace avec des embeddings de 512 valeurs, environ 260 Mo.
+
+Pour utiliser le vôtre, comme buffalo_l d’InsightFace là où sa licence le permet, placez les fichiers `.onnx` dans `models/faces` sur chaque enregistreur, chacun à côté d’un fichier `.json` du même nom, et saisissez le nom du modèle (le nom du fichier sans `.onnx`) sous **Modèles de visage** :
+
+```json
+{ "task": "face-detection", "decoder": "scrfd", "inputSize": 640 }
+{ "task": "face-embedding", "embeddingModel": "buffalo_l-w600k_r50" }
+```
+
+Les visages reconnus par un modèle ne peuvent pas être comparés à ceux d’un autre. Après un changement de modèle de reconnaissance, les personnes sont reconnues à nouveau à mesure que de nouveaux visages arrivent, et leurs visages de référence sont reconstruits à partir de ceux-ci.
+
 ## Moteur externe
 
 **Service HTTP externe** n’exécute aucun modèle sur le nœud. Chaque image est envoyée à un serveur d’inférence que vous exploitez, qui renvoie les cadres en JSON. Utilisez-le pour les modèles que LarisVMS ne fournit pas, ou pour les nœuds sans GPU. Le suivi, les instantanés, la chronologie et la superposition en direct fonctionnent de la même façon.

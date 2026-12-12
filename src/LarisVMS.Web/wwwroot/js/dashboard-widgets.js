@@ -471,17 +471,23 @@
     var kindsList = document.getElementById('dashboardKindsList');
     var kindsKey = null;
 
+    // One option can stand for several filter tokens, comma-joined (the camera's Other kind and the AI
+    // "Object" category both show as "Object"): stored and sent as the separate tokens.
+    function tokensOf(token) { return String(token).split(','); }
+
     function defaultKinds() {
-        return (config.detectionKinds || []).filter(function (k) { return k.byDefault; }).map(function (k) { return k.token; });
+        return (config.detectionKinds || []).filter(function (k) { return k.byDefault; })
+            .reduce(function (all, k) { return all.concat(tokensOf(k.token)); }, []);
     }
 
     function renderKindChecks(selected) {
         // eslint-disable-next-line no-unsanitized/property -- reviewed: text is escaped (escapeHtml/escHtml/larisvmsI18n.html); the rest is fixed markup, numbers, or server IDs
         kindsList.innerHTML = (config.detectionKinds || []).map(function (k, i) {
             var id = 'dashboardKind' + i;
+            var checked = tokensOf(k.token).some(function (t) { return selected.indexOf(t) >= 0; });
             return '<div class="form-check">' +
                 '<input class="form-check-input" type="checkbox" id="' + id + '" value="' + escapeHtml(k.token) + '"' +
-                    (selected.indexOf(k.token) >= 0 ? ' checked' : '') + '>' +
+                    (checked ? ' checked' : '') + '>' +
                 '<label class="form-check-label" for="' + id + '">' + (k.emoji ? escapeHtml(k.emoji) + ' ' : '') + escapeHtml(k.label) + '</label>' +
                 '</div>';
         }).join('');
@@ -501,7 +507,7 @@
             var entry = items[kindsKey];
             if (!entry) return;
             var chosen = Array.prototype.filter.call(kindsList.querySelectorAll('input[type=checkbox]'), function (c) { return c.checked; })
-                .map(function (c) { return c.value; });
+                .reduce(function (all, c) { return all.concat(tokensOf(c.value)); }, []);
             var defaults = defaultKinds();
             var isDefault = chosen.length === defaults.length && defaults.every(function (t) { return chosen.indexOf(t) >= 0; });
             // Stored only when it differs from the default, so detection types added later show up

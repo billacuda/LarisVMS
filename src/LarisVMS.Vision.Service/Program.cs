@@ -33,6 +33,7 @@ builder.Services.AddHttpClient(CameraPipelineManager.ExternalInferenceHttpClient
         PooledConnectionLifetime = TimeSpan.FromMinutes(5),
         ConnectCallback = ExternalInferenceGuard.ConnectAsync,
     });
+builder.Services.AddSingleton<FaceEngineHost>();
 builder.Services.AddSingleton<CameraPipelineManager>();
 builder.Services.AddHostedService<InferenceWatchdog>();
 
@@ -97,7 +98,26 @@ app.MapGet("/healthz", () => Results.Ok(new { status = "ok" }));
 
 // The backend VisionBackendResolver settled on plus anything a site admin needs to do about it —
 // polled once by NodeWorker after the process starts and forwarded on the node heartbeat.
-app.MapGet("/backend", () => Results.Ok(VisionBackendResolver.Current));
+// The ONNX Runtime backend, plus — when object detection runs on an AI accelerator module — that
+// device and how long cameras wait for it (DeviceScheduler), as notes the node shows on its page.
+app.MapGet("/backend", (Microsoft.Extensions.Options.IOptions<VisionServiceOptions> options) =>
+{
+    var report = System.Text.Json.JsonSerializer.SerializeToNode(VisionBackendResolver.Current,
+        new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!.AsObject();
+    var device = DetectorDevices.Parse(options.Value.DetectorDevice);
+    if (device != DetectorDevice.Ort)
+    {
+        report["detectorDevice"] = DetectorDevices.DisplayName(device);
+        if (report["notes"] is not System.Text.Json.Nodes.JsonArray notes)
+        {
+            notes = [];
+            report["notes"] = notes;
+        }
+        foreach (var scheduler in LarisVMS.Vision.Inference.Accelerators.DeviceScheduler.All)
+            notes.Add($"{scheduler.DeviceKey}: average wait {scheduler.AverageWaitMilliseconds:F0} ms, {scheduler.DroppedFrames} frame(s) dropped while busy.");
+    }
+    return Results.Ok(report);
+});
 
 // Node pushes the deployment-wide Logging.Level here when it changes — takes effect immediately, no
 // restart. Loopback-only like every other route on this port.
@@ -146,6 +166,10 @@ app.MapGet("/cameras/status", (CameraPipelineManager manager) => Results.Ok(mana
 // GET /vision/models proxies this for Admin's Detection.LocalModelName picker.
 app.MapGet("/models", (CameraPipelineManager manager) => Results.Ok(manager.ListDiscoveredModels()
     .Select(m => new DiscoveredModelDto(m.Name, m.Descriptor?.Decoder.ToString(), m.Descriptor?.InputSize, m.Source.ToString(), m.Warnings))
+    // The AI accelerator module's own drop-in models (.tflite/.hef/.rknn + sidecar), listed alongside;
+    // "JsonSidecar" when usable, "Unresolved" with its problems otherwise, like an ONNX model.
+    .Concat(manager.ListAcceleratorModels().Select(a => new DiscoveredModelDto(a.Name, a.Model?.Decoder.ToString(), a.Model?.InputSize,
+        a.Model is null ? "Unresolved" : "JsonSidecar", a.Problems)))
     .ToList()));
 
 app.MapPost("/cameras/{cameraId:guid}/stop", async (Guid cameraId, CameraPipelineManager manager) =>
@@ -162,6 +186,36 @@ app.MapGet("/cameras/{cameraId:guid}/detections", (Guid cameraId, CameraPipeline
     var snapshot = manager.GetLiveDetections(cameraId);
     return snapshot is not null ? Results.Ok(snapshot) : Results.NotFound();
 });
+
+// Faces: the node pushes the named-people gallery here whenever the server's version changes, and
+// reads the version back each reconcile, so a restarted Vision Service gets it again.
+app.MapGet("/faces/gallery/version", (FaceEngineHost faces) => Results.Ok(new { version = faces.Gallery.Version }));
+
+app.MapPost("/faces/gallery", (VisionFaceGallery gallery, FaceEngineHost faces) =>
+{
+    faces.ReplaceGallery(gallery);
+    return Results.NoContent();
+});
+
+// Enroll a person from a photo: the node relays the server's upload here, and gets back each face's
+// embedding and thumbnail. Nothing is kept here.
+app.MapPost("/faces/enroll", async (EnrollPhotoRequest request, FaceEngineHost faces) =>
+{
+    if (request.Image is not { Length: > 0 and <= 20 * 1024 * 1024 }) return Results.BadRequest(new { error = "No picture, or a picture over 20 MB." });
+    try
+    {
+        return Results.Ok(new EnrollPhotoResponse(await faces.EnrollPhotoAsync(request.Image)));
+    }
+    catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or FileNotFoundException)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
+});
+
+// The face models this node can use (built in, and drop-ins in models/faces), for the Admin picker.
+app.MapGet("/faces/models", (FaceEngineHost faces) => Results.Ok(faces.ListModels()
+    .Select(m => new { m.Name, m.Task, m.FileName, BuiltIn = LarisVMS.Vision.Faces.FaceModelCatalog.IsBuiltIn(m.Name), m.EmbeddingModel })
+    .ToList()));
 
 app.Run();
 

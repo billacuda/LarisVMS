@@ -50,6 +50,8 @@ A role is a named set of permissions, managed under **Settings → Roles**. Each
 
 **Start and stop manual recording** controls the record button on live tiles. It needs the **Record** camera access below too.
 
+**See recognized people** (Faces.View) shows the People page, names on snapshots and live video, people on the Activity page, and face alerts. **Name, merge, split, and delete people** (Faces.Edit) changes them. System Admin and Security Manager have both, and Investigator/Auditor has the first. Faces still follow camera access: someone sees only the faces from cameras they can play back. See [faces](/Help/ai-detection#faces).
+
 ## Camera access
 
 **Settings → Camera access** decides which cameras each role can use: every camera, a group, or single cameras, separately for View, Playback, Export, PTZ, Talk (two-way audio), Configure, and Record (manual recording). A role with **no grants has no cameras**; Super Admin always has every camera. Export never reaches further than Playback. Upgrading from a version where roles without grants could use every camera adds an "all cameras" grant to keep each role and user's access the same.

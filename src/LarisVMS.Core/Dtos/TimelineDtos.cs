@@ -160,9 +160,12 @@ public record SnapshotObjectDto(string Label, string? PrimaryColor, string? Uppe
 /// one person in a blue shirt and black pants, and "red, 50 km/h" one red object at 50 or more.
 /// Empty or null parts don't filter.</summary>
 public record SnapshotObjectFilter(IReadOnlyCollection<string>? Colors, IReadOnlyCollection<string>? Shirts, IReadOnlyCollection<string>? Pants,
-    double? MinSpeedKph = null)
+    double? MinSpeedKph = null,
+    /// <summary>Faces: only snapshots in which one of these named people was recognized.</summary>
+    IReadOnlyCollection<Guid>? PersonIds = null)
 {
-    public bool IsEmpty => (Colors?.Count ?? 0) == 0 && (Shirts?.Count ?? 0) == 0 && (Pants?.Count ?? 0) == 0 && MinSpeedKph is null;
+    public bool HasObjectFilter => (Colors?.Count ?? 0) > 0 || (Shirts?.Count ?? 0) > 0 || (Pants?.Count ?? 0) > 0 || MinSpeedKph is not null;
+    public bool IsEmpty => !HasObjectFilter && (PersonIds?.Count ?? 0) == 0;
 }
 
 /// <summary>Object detection plan decision 10: what LarisVMS.Web's /snapshot-image proxy needs to

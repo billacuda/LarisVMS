@@ -1008,3 +1008,22 @@ button.pb-select-primary { border: 0; }
 }
 .export-items > li { display: contents; }
 .export-items > li > span:nth-child(2) { display: inline-flex; flex-wrap: wrap; gap: .25rem; }
+/* People > person: weekday x hour chart (person-heatmap.js). --heat is 0-1. */
+.person-heatmap { overflow-x: auto; }
+.person-heatmap-table { border-collapse: separate; border-spacing: 2px; font-size: .75rem; }
+.person-heatmap-table th { font-weight: normal; color: var(--bs-secondary-color); text-align: center; padding: 0 .15rem; }
+.person-heatmap-table th[scope="row"] { text-align: right; padding-right: .35rem; }
+.person-heatmap-table td {
+    width: 1.1rem; height: 1.1rem; border-radius: 3px;
+    background: color-mix(in srgb, var(--bs-primary) calc(var(--heat, 0) * 100%), var(--bs-secondary-bg));
+}
+.person-heatmap-table td.empty { background: var(--bs-secondary-bg); }
+.snapshot-person-badge { font-weight: 500; }
+/* People list: half the old card width (Bootstrap's row-cols tops out at 6 per row, too few). */
+.people-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr)); gap: .5rem; }
+/* Person page: pick the cover photo from one of their snapshots. */
+.person-cover-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: .5rem; }
+.person-cover-picker button { width: 100%; padding: 0; border: 2px solid transparent; border-radius: .375rem; background: none; text-align: left; }
+.person-cover-picker button:hover, .person-cover-picker button:focus-visible { border-color: var(--lv-accent, var(--bs-primary)); }
+.person-cover-picker button.current { border-color: var(--bs-success); }
+.person-cover-picker img { width: 100%; aspect-ratio: 16/9; object-fit: contain; background: var(--bs-secondary-bg); border-radius: .25rem; display: block; }

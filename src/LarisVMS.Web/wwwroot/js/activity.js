@@ -64,8 +64,18 @@
         source: params.get('source') === 'motion' ? 'motion' : null, // scene: 'objects' | 'motion'
         cats: params.getAll('cat'),          // scene object categories; empty = all
         fromHour: params.get('from') !== null ? +params.get('from') : 0,
-        toHour: params.get('to') !== null ? +params.get('to') : 0
+        toHour: params.get('to') !== null ? +params.get('to') : 0,
+        // Faces: named people to narrow Events and Scene to (empty = everyone), and whether Scene
+        // also draws the paths they walked.
+        people: params.getAll('person'),
+        paths: params.get('paths') === '1'
     };
+    var peopleCard = document.getElementById('activityPeopleCard');
+    var peoplePaths = document.getElementById('activityPeoplePaths');
+    var peoplePathsRow = document.getElementById('activityPeoplePathsRow');
+    var peoplePathsNote = document.getElementById('activityPeoplePathsNote');
+    function people() { return peopleCard ? state.people : []; }
+    var lastPaths = null;
     function speeds() { return state.kind === 'speeds'; }
     function scene() { return state.kind === 'scene'; }
     // Scene only: a whole view at once ("view:<id>" in the camera list), one heatmap per camera.
@@ -91,9 +101,12 @@
             p.set('source', state.source);
             state.cats.forEach(function (c) { p.append('cat', c); });
             if (state.fromHour !== state.toHour) { p.set('from', state.fromHour); p.set('to', state.toHour); }
+            people().forEach(function (id) { p.append('person', id); });
+            if (state.paths) p.set('paths', '1');
             try { history.replaceState(null, '', '/Activity?' + p.toString()); } catch (e) { /* bookmarking is a nicety */ }
             return;
         }
+        if (!speeds()) people().forEach(function (id) { p.append('person', id); });
         if (longRange()) p.set('view', state.view);
         if (speeds()) {
             p.set('kind', 'speeds');
@@ -111,7 +124,21 @@
         p.set('source', state.source);
         if (state.source === 'objects') state.cats.forEach(function (c) { p.append('cat', c); });
         if (state.fromHour !== state.toHour) { p.set('fromHour', state.fromHour); p.set('toHour', state.toHour); }
+        // Where those people walked: objects only (people don't make grid motion of their own).
+        if (state.source === 'objects') people().forEach(function (id) { p.append('person', id); });
         return '/api/cameras/' + cameraId + '/scene-heat?' + p.toString();
+    }
+
+    function pathsUrl(cameraId) {
+        var p = new URLSearchParams();
+        p.set('range', state.range);
+        if (state.fromHour !== state.toHour) { p.set('fromHour', state.fromHour); p.set('toHour', state.toHour); }
+        people().forEach(function (id) { p.append('person', id); });
+        return '/api/cameras/' + cameraId + '/person-paths?' + p.toString();
+    }
+
+    function wantPaths() {
+        return scene() && !sceneView() && state.cameraId !== 'all' && state.source === 'objects' && state.paths && people().length > 0;
     }
 
     // The picture under a camera's heat: its uploaded one, or a sharp frame from its recording. The
@@ -130,7 +157,8 @@
             state.traps.forEach(function (t) { p.append('trap', t); });
             return (state.cameraId === 'all' ? '/api/speed-activity?' : '/api/cameras/' + state.cameraId + '/speed-activity?') + p.toString();
         }
-        state.selection.forEach(function (s) { p.append('sel', s); });
+        if (people().length > 0) people().forEach(function (id) { p.append('person', id); });
+        else state.selection.forEach(function (s) { p.append('sel', s); });
         return (state.cameraId === 'all' ? '/api/activity?' : '/api/cameras/' + state.cameraId + '/activity?') + p.toString();
     }
 
@@ -154,11 +182,14 @@
             return;
         }
         chartEl.classList.add('opacity-50');
-        fetch(apiUrl())
-            .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)); })
-            .then(function (data) {
+        var pathsRequest = wantPaths()
+            ? fetch(pathsUrl(state.cameraId)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+            : Promise.resolve(null);
+        Promise.all([fetch(apiUrl()).then(function (r) { return r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)); }), pathsRequest])
+            .then(function (results) {
                 if (seq !== requestSeq) return;
-                last = data;
+                last = results[0];
+                lastPaths = results[1];
                 render();
             })
             .catch(function () {
@@ -409,7 +440,30 @@
 
     var sceneRangeNames = rangeNames;
 
+    // One color per person, the same person always the same color on this page.
+    var PATH_COLORS = ['#22d3ee', '#f472b6', '#a3e635', '#facc15', '#fb923c', '#c084fc', '#f87171', '#34d399'];
+    function personPaths() {
+        if (!lastPaths || !lastPaths.paths) return null;
+        var order = [];
+        lastPaths.paths.forEach(function (p) { if (order.indexOf(p.personId) < 0) order.push(p.personId); });
+        return lastPaths.paths.map(function (p) {
+            return { color: PATH_COLORS[order.indexOf(p.personId) % PATH_COLORS.length], points: p.points };
+        });
+    }
+
+    function renderPathsNote() {
+        if (!peoplePathsNote) return;
+        var text = '';
+        if (wantPaths()) {
+            if (!lastPaths || lastPaths.paths.length === 0) text = larisvmsI18n.t('js.activity.noPathsKept');
+            else if (lastPaths.truncated) text = larisvmsI18n.t('js.activity.newestPaths', { count: lastPaths.paths.length });
+        }
+        peoplePathsNote.textContent = text;
+        peoplePathsNote.classList.toggle('d-none', !text);
+    }
+
     function renderScene(data) {
+        renderPathsNote();
         var motion = data.source === 'motion';
         peakEl.textContent = motion ? larisvmsI18n.t('js.activity.whereMotionHappened') : larisvmsI18n.t('js.activity.whereObjectsMoved');
         var hours = state.fromHour !== state.toHour
@@ -424,7 +478,7 @@
             legendEl.innerHTML = '';
         } else {
             window.larisvmsSceneHeatmap.reset();
-            window.larisvmsSceneHeatmap.render(chartEl, data, backgroundUrl(data));
+            window.larisvmsSceneHeatmap.render(chartEl, data, backgroundUrl(data), { paths: wantPaths() ? personPaths() : null });
             // eslint-disable-next-line no-unsanitized/property -- reviewed: text is escaped (escapeHtml/escHtml/larisvmsI18n.html); the rest is fixed markup, numbers, or server IDs
             legendEl.innerHTML = window.larisvmsSceneHeatmap.legend(motion
                 ? larisvmsI18n.plural('js.activity.legendFrames', data.maxCount)
@@ -500,7 +554,17 @@
 
     // The parts of the page that follow the chosen kind, range and options.
     function renderControls() {
-        eventCard.classList.toggle('d-none', speeds() || scene());
+        // With people chosen, the People card is the filter: the event types would only be them.
+        eventCard.classList.toggle('d-none', speeds() || scene() || people().length > 0);
+        if (peopleCard) {
+            peopleCard.classList.toggle('d-none', speeds());
+            Array.prototype.forEach.call(peopleCard.querySelectorAll('[data-person]'), function (cb) {
+                cb.checked = state.people.indexOf(cb.getAttribute('data-person')) >= 0;
+            });
+            peoplePaths.checked = state.paths;
+            peoplePathsRow.classList.toggle('d-none', !scene() || sceneView() || state.cameraId === 'all');
+            peoplePaths.disabled = people().length === 0 || state.source !== 'objects';
+        }
         speedCard.classList.toggle('d-none', !speeds());
         sceneCard.classList.toggle('d-none', !scene());
         tableSwitch.classList.toggle('d-none', scene());
@@ -550,7 +614,7 @@
         }
         renderChart(data);
         renderLegend(data);
-        eventCard.classList.toggle('d-none', speeds());
+        eventCard.classList.toggle('d-none', speeds() || people().length > 0);
         speedCard.classList.toggle('d-none', !speeds());
         if (speeds()) renderTraps(data); else renderFilter(data);
         Array.prototype.forEach.call(kindGroup.querySelectorAll('[data-kind]'), function (b) {
@@ -693,6 +757,24 @@
         } else return;
         load();
     });
+
+    // Faces: choosing people narrows the chart to them; Show paths adds where they walked to Scene.
+    if (peopleCard) {
+        peopleCard.addEventListener('change', function (e) {
+            var t = e.target;
+            if (t === peoplePaths) {
+                state.paths = peoplePaths.checked;
+            } else if (t.hasAttribute && t.hasAttribute('data-person')) {
+                state.people = Array.prototype.filter.call(peopleCard.querySelectorAll('[data-person]'), function (cb) { return cb.checked; })
+                    .map(function (cb) { return cb.getAttribute('data-person'); });
+            } else return;
+            load();
+        });
+        document.getElementById('activityPeopleClear').addEventListener('click', function () {
+            state.people = [];
+            load();
+        });
+    }
 
     kindGroup.addEventListener('click', function (e) {
         var b = e.target.closest('[data-kind]');

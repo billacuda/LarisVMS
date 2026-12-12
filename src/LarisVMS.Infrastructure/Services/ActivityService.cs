@@ -115,6 +115,114 @@ public class ActivityService(ApplicationDbContext db, ActivityRollupService roll
             ResetUtc: resetUtc);
     }
 
+    // ── Faces: activity of named people ─────────────────────────────────────
+
+    public async Task<ActivityHeatmapDto?> GetPersonHeatmapAsync(Guid? cameraId, IReadOnlySet<Guid>? accessible, string? range, string? view,
+        IReadOnlyCollection<Guid> personIds, CancellationToken ct = default)
+    {
+        range = ActivityHeatmapBuilder.NormalizeRange(range);
+        var now = DateTime.UtcNow;
+        var from = ActivityRollupService.FloorHour(now - ActivityHeatmapBuilder.RangeSpan(range));
+
+        string name;
+        TimeZoneInfo zone;
+        IReadOnlyCollection<Guid>? cameraIds;
+        if (cameraId is { } id)
+        {
+            if (accessible is not null && !accessible.Contains(id)) return null;
+            var camera = await db.Cameras.AsNoTracking().Where(c => c.Id == id).Select(c => new { c.Name, c.TimeZoneId }).FirstOrDefaultAsync(ct);
+            if (camera is null) return null;
+            (name, zone, cameraIds) = (camera.Name, ResolveZone(camera.TimeZoneId), [id]);
+        }
+        else
+        {
+            (name, zone, cameraIds) = (Loc.T("common.allCameras"), TimeZoneInfo.Local, accessible);
+        }
+
+        var rows = await PersonRowsAsync(cameraIds, personIds, from, now, ct);
+        var names = await db.People.AsNoTracking().Where(p => personIds.Contains(p.Id) && p.Name != null)
+            .ToDictionaryAsync(p => p.Id, p => p.Name!, ct);
+        // One event type per person, named after them; all of them selected.
+        var counts = rows.Where(r => names.ContainsKey(r.PersonId))
+            .GroupBy(r => (r.HourUtc, r.PersonId))
+            .Select(g => new ActivityHourCount(DateTime.SpecifyKind(g.Key.HourUtc, DateTimeKind.Utc), names[g.Key.PersonId], null, g.Sum(r => r.Count)))
+            .ToList();
+        return ActivityHeatmapBuilder.Build(cameraId ?? Guid.Empty, name, zone, range, now, counts, [.. names.Values.Distinct()],
+            CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek, view);
+    }
+
+    public async Task<SceneHeatDto?> GetPersonSceneHeatAsync(Guid cameraId, IReadOnlySet<Guid>? accessible, string? range,
+        IReadOnlyCollection<Guid> personIds, int? fromHour, int? toHour, CancellationToken ct = default)
+    {
+        if (accessible is not null && !accessible.Contains(cameraId)) return null;
+        var camera = await db.Cameras.AsNoTracking().Where(c => c.Id == cameraId)
+            .Select(c => new { c.Name, c.TimeZoneId, c.ServerMotionEnabled, c.MotionRegionMode }).FirstOrDefaultAsync(ct);
+        if (camera is null) return null;
+        range = ActivityHeatmapBuilder.NormalizeRange(range);
+        var now = DateTime.UtcNow;
+        var from = ActivityRollupService.FloorHour(now - ActivityHeatmapBuilder.RangeSpan(range));
+        var zone = ResolveZone(camera.TimeZoneId);
+        var resetUtc = await ResetTimeAsync(cameraId, ct);
+        if (resetUtc is { } r && r > from) from = r;
+
+        var rows = await PersonRowsAsync([cameraId], personIds, from, now, ct);
+        var (cols, gridRows) = await SceneHeatRollupService.GridShapeAsync(db, cameraId, ct);
+        var sums = new long[cols * gridRows];
+        foreach (var row in rows)
+        {
+            if (!InHours(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(row.HourUtc, DateTimeKind.Utc), zone).Hour, fromHour, toHour)) continue;
+            SceneHeat.AddCellsResampled(row.Cells, row.Cols, row.Rows, sums, cols, gridRows);
+        }
+        var max = sums.Length == 0 ? 0 : sums.Max();
+        var cells = sums.Select(c => max == 0 ? 0 : (double)c / max).ToArray();
+        var motionAvailable = camera.ServerMotionEnabled && camera.MotionRegionMode == MotionRegionMode.Grid;
+        return new SceneHeatDto(cameraId, camera.Name, "objects", range, cols, gridRows, cells, max, motionAvailable, ResetUtc: resetUtc);
+    }
+
+    public async Task<PersonPathsDto?> GetPersonPathsAsync(Guid cameraId, IReadOnlySet<Guid>? accessible, string? range,
+        IReadOnlyCollection<Guid> personIds, int? fromHour, int? toHour, int max, CancellationToken ct = default)
+    {
+        if (accessible is not null && !accessible.Contains(cameraId)) return null;
+        var camera = await db.Cameras.AsNoTracking().Where(c => c.Id == cameraId).Select(c => new { c.TimeZoneId }).FirstOrDefaultAsync(ct);
+        if (camera is null) return null;
+        range = ActivityHeatmapBuilder.NormalizeRange(range);
+        var now = DateTime.UtcNow;
+        var from = now - ActivityHeatmapBuilder.RangeSpan(range);
+        var zone = ResolveZone(camera.TimeZoneId);
+        max = Math.Clamp(max, 1, 2000);
+
+        // Paths live on the detected objects, so only while the footage is kept.
+        var rows = await db.Faces.AsNoTracking()
+            .Where(f => f.CameraId == cameraId && f.PersonId != null && personIds.Contains(f.PersonId.Value) && f.Person!.Name != null
+                && f.AtUtc >= from && f.DetectedObject != null && f.DetectedObject.Path != null)
+            .OrderByDescending(f => f.AtUtc)
+            .Take(max * 2 + 1)
+            .Select(f => new { PersonId = f.PersonId!.Value, Name = f.Person!.Name!, f.AtUtc, Path = f.DetectedObject!.Path })
+            .ToListAsync(ct);
+        var inHours = rows.Where(r => InHours(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(r.AtUtc, DateTimeKind.Utc), zone).Hour, fromHour, toHour)).ToList();
+        var paths = inHours.Take(max)
+            .Select(r => new PersonPathDto(r.PersonId, r.Name, DateTime.SpecifyKind(r.AtUtc, DateTimeKind.Utc),
+                [.. SceneHeat.ParsePath(r.Path).Select(p => new[] { p.X, p.Y })]))
+            .Where(p => p.Points.Count >= 2)
+            .ToList();
+        return new PersonPathsDto(cameraId, paths, inHours.Count > max || rows.Count > max * 2);
+    }
+
+    /// <summary>Rolled-up person rows from <paramref name="fromUtc"/>, plus the hours since the rollup,
+    /// counted live from the faces.</summary>
+    private async Task<List<PersonActivityHourly>> PersonRowsAsync(IReadOnlyCollection<Guid>? cameraIds, IReadOnlyCollection<Guid> personIds,
+        DateTime fromUtc, DateTime nowUtc, CancellationToken ct)
+    {
+        var watermark = await new PersonActivityRollupService(db).GetWatermarkAsync(ct) ?? fromUtc;
+        var tailFrom = watermark > fromUtc ? watermark : fromUtc;
+        var history = db.PersonActivityHourly.AsNoTracking()
+            .Where(r => personIds.Contains(r.PersonId) && r.HourUtc >= fromUtc && r.HourUtc < tailFrom);
+        if (cameraIds is not null) history = history.Where(r => cameraIds.Contains(r.CameraId));
+        var rows = await history.ToListAsync(ct);
+        rows.AddRange(await PersonActivityRollupService.AggregateAsync(db, cameraIds, personIds, tailFrom, nowUtc, ct));
+        return rows;
+    }
+
     private async Task<DateTime?> ResetTimeAsync(Guid cameraId, CancellationToken ct)
     {
         var raw = await db.SettingOverrides.AsNoTracking()

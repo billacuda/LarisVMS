@@ -13,6 +13,9 @@ namespace LarisVMS.Onvif.Clients;
 public class OnvifEventsClient(OnvifSoapClient soap)
 {
     private const string EventsNs = "http://www.onvif.org/ver10/events/wsdl";
+    // WS-BaseNotification identifiers (a SOAP action and an XML namespace), never fetched.
+    private const string UnsubscribeAction = "http://docs.oasis-open.org/wsn/bw-2/SubscriptionManager/UnsubscribeRequest"; // DevSkim: ignore DS137138 (WS-Addressing action URI, an identifier, never fetched)
+    private const string WsnBaseNs = "http://docs.oasis-open.org/wsn/b-2"; // DevSkim: ignore DS137138 (XML namespace, an identifier, never fetched)
 
     /// <summary>Opens a new PullPoint subscription against the camera's Events service, returning
     /// the subscription-specific address PullMessagesAsync must be sent to — NOT necessarily the
@@ -38,8 +41,7 @@ public class OnvifEventsClient(OnvifSoapClient soap)
 
     /// <summary>Ends a subscription, so the camera frees it now instead of when it expires.</summary>
     public Task UnsubscribeAsync(Uri pullPointUri, OnvifCredentials? credentials, CancellationToken ct = default) =>
-        soap.PostAsync(pullPointUri, "http://docs.oasis-open.org/wsn/bw-2/SubscriptionManager/UnsubscribeRequest",
-            "<Unsubscribe xmlns=\"http://docs.oasis-open.org/wsn/b-2\"/>", credentials, ct);
+        soap.PostAsync(pullPointUri, UnsubscribeAction, $"<Unsubscribe xmlns=\"{WsnBaseNs}\"/>", credentials, ct);
 
     /// <summary>Long-polls the subscription for up to <paramref name="timeout"/> for new
     /// notifications (up to <paramref name="messageLimit"/> per call) — the device holds the HTTP

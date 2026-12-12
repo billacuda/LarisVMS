@@ -27,7 +27,7 @@ namespace LarisVMS.Web.Pages.Admin.Alerts;
 [Authorize("Alerts.Edit")]
 public class EditModel(ApplicationDbContext db, ICameraService cameraService, INodeService nodeService, IAuditService auditService,
     ITimelineService timelineService, ISettingsResolver settings, DetectionAlertService detectionAlerts,
-    ICameraAccessService cameraAccess) : PageModel
+    ICameraAccessService cameraAccess, IFaceService faceService, IAuthorizationService authorization) : PageModel
 {
     [BindProperty] public Guid? Id { get; set; }
     [BindProperty] public string Name { get; set; } = string.Empty;
@@ -76,6 +76,12 @@ public class EditModel(ApplicationDbContext db, ICameraService cameraService, IN
     [BindProperty] public bool TeamsEnabled { get; set; }
     [BindProperty] public string? TeamsWebhookUrl { get; set; }
 
+    /// <summary>FaceRecognized: the people it fires for (none = anyone named).</summary>
+    [BindProperty] public List<Guid> PersonIds { get; set; } = [];
+    /// <summary>Faces.View: face conditions and the people picker are offered.</summary>
+    public bool CanSeeFaces { get; set; }
+    public List<(Guid Id, string Name)> NamedPeople { get; set; } = [];
+
     public List<Camera> Cameras { get; set; } = [];
     public List<Node> Nodes { get; set; } = [];
     public List<DetectedObjectCategoryDto> Categories { get; set; } = [];
@@ -100,7 +106,7 @@ public class EditModel(ApplicationDbContext db, ICameraService cameraService, IN
         await LoadPickersAsync(ct);
         if (id is null) return Page();
 
-        var rule = await db.AlertRules.Include(r => r.Deliveries).FirstOrDefaultAsync(r => r.Id == id, ct);
+        var rule = await db.AlertRules.Include(r => r.Deliveries).Include(r => r.People).FirstOrDefaultAsync(r => r.Id == id, ct);
         // Personal notifications belong to their owner and are edited on My notifications.
         if (rule is null || rule.OwnerUserId is not null) return RedirectToPage("Index");
 
@@ -123,6 +129,7 @@ public class EditModel(ApplicationDbContext db, ICameraService cameraService, IN
         TimeZoneId = rule.TimeZoneId;
         ScheduleTimeZoneName = DetectionAlertMatcher.ResolveTimeZone(rule.TimeZoneId)?.DisplayName;
         AllowSubscribe = rule.AllowSubscribe;
+        PersonIds = [.. rule.People.Select(p => p.PersonId)];
 
         foreach (var delivery in rule.Deliveries) LoadDelivery(delivery);
         await LoadSubscribersAsync(rule.Id, ct);
@@ -132,8 +139,11 @@ public class EditModel(ApplicationDbContext db, ICameraService cameraService, IN
     public async Task<IActionResult> OnPostSaveAsync(CancellationToken ct)
     {
         var input = new AlertRuleInput(Name ?? "", IsEnabled, ConditionType, CameraId, NodeId, ThresholdPercent, CooldownMinutes,
-            CategoryFilter, LabelFilter, ColorFilter, ZoneId, SpeedThreshold, ScheduleDays, ScheduleStart, ScheduleEnd, TimeZoneId);
+            CategoryFilter, LabelFilter, ColorFilter, ZoneId, SpeedThreshold, ScheduleDays, ScheduleStart, ScheduleEnd, TimeZoneId, PersonIds);
         var error = await AlertRuleEditing.ValidateAsync(db, input, ct) ?? await CameraOutOfScopeAsync(ct);
+        // Face alerts name people, so only someone allowed to see people may set one up.
+        if (error is null && AlertRuleEditing.IsFace(ConditionType) && !(await authorization.AuthorizeAsync(User, "Faces.View")).Succeeded)
+            error = Loc.T("admin.alerts.edit.faceAlertsNeedPermission");
         if (error is not null)
         {
             ErrorMessage = error;
@@ -161,6 +171,7 @@ public class EditModel(ApplicationDbContext db, ICameraService cameraService, IN
         }
 
         await AlertRuleEditing.ApplyAsync(rule, input, settings, User.Identity?.Name, ct);
+        await AlertRuleEditing.ApplyPeopleAsync(db, rule, input, ct);
         rule.AllowSubscribe = AllowSubscribe;
 
         ReconcileDeliveries(rule);
@@ -327,6 +338,8 @@ public class EditModel(ApplicationDbContext db, ICameraService cameraService, IN
 
     private async Task LoadPickersAsync(CancellationToken ct)
     {
+        CanSeeFaces = (await authorization.AuthorizeAsync(User, "Faces.View")).Succeeded;
+        if (CanSeeFaces) NamedPeople = await faceService.ListNamedAsync(ct);
         var accessible = await cameraAccess.GetAccessibleCameraIdsAsync(User, CameraAccessActions.View, ct);
         Cameras = (await cameraService.ListAsync(ct)).Where(c => accessible is null || accessible.Contains(c.Id))
             .OrderBy(c => c.Name).ToList();

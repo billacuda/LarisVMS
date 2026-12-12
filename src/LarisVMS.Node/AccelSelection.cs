@@ -53,6 +53,49 @@ public static class AccelSelection
             return detected.Any(a => a is AiAccelerator.Nvidia or AiAccelerator.Intel or AiAccelerator.Amd) ? AiAccelerator.Amd : null;
 
         // An explicit non-Cpu choice is only honored if that specific hardware was actually detected.
+        // That covers the AI accelerator modules too (IntelNpu, EdgeTpu, Hailo, Rknn): never picked by
+        // Auto above, and only resolved when AccelCapabilityProber found that very device.
         return detected.Contains(desired) ? desired : null;
     }
+
+    /// <summary>True for the accelerators whose object detection runs outside ONNX Runtime (their
+    /// own native runtime), so faces need an ONNX Runtime backend of their own.</summary>
+    public static bool IsDetectorModule(AiAccelerator accelerator) =>
+        accelerator is AiAccelerator.EdgeTpu or AiAccelerator.Hailo or AiAccelerator.Rknn;
+
+    /// <summary>The ONNX Runtime backend for faces when object detection runs on a detector module:
+    /// the GPU Auto would pick, else CPU. Faces are a few looks a second, light enough for a CPU.</summary>
+    public static AiAccelerator ChooseOrtFallback(IReadOnlyList<AiAccelerator> detected) =>
+        Choose(AiAccelerator.Auto, detected) ?? AiAccelerator.Cpu;
+
+    /// <summary>How the Vision Service is started for a resolved accelerator — what
+    /// VisionServiceSupervisor is told. Pure, so the mapping is testable.
+    /// <list type="bullet">
+    /// <item>TensorRt: CUDA plus TensorRT. OpenVino: the OpenVINO backend forced.</item>
+    /// <item>IntelNpu: the OpenVINO backend on its NPU device (faces try the NPU too).</item>
+    /// <item>EdgeTpu/Hailo/Rknn: object detection on that module; faces and everything else on ONNX
+    /// Runtime through <see cref="ChooseOrtFallback"/>.</item>
+    /// </list></summary>
+    public static VisionLaunch LaunchFor(AiAccelerator resolved, IReadOnlyList<AiAccelerator> detected)
+    {
+        if (IsDetectorModule(resolved))
+        {
+            var ort = LaunchFor(ChooseOrtFallback(detected), detected);
+            return ort with { DetectorDevice = resolved.ToString().ToLowerInvariant() };
+        }
+        return resolved switch
+        {
+            AiAccelerator.TensorRt => new VisionLaunch(resolved, EnableTensorRt: true),
+            AiAccelerator.OpenVino => new VisionLaunch(resolved, BackendOverride: "openvino"),
+            AiAccelerator.IntelNpu => new VisionLaunch(AiAccelerator.OpenVino, BackendOverride: "openvino", OpenVinoDevice: "NPU"),
+            _ => new VisionLaunch(resolved),
+        };
+    }
 }
+
+/// <summary>What the Vision Service starts with: the ONNX Runtime accelerator name
+/// (Vision__PreferredAccelerator), TensorRT on/off, a forced backend (Vision__Backend), the OpenVINO
+/// device (Vision__OpenVinoDeviceType), and the detector module (Vision__DetectorDevice, null for
+/// ONNX Runtime).</summary>
+public readonly record struct VisionLaunch(AiAccelerator OrtAccelerator, bool EnableTensorRt = false,
+    string? BackendOverride = null, string? OpenVinoDevice = null, string? DetectorDevice = null);

@@ -7,6 +7,84 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.224.0] - 2026-11-29
+
+### ➕ Added
+
+- **Face detection and recognition.** An optional setting for cameras with AI detection on, globally or
+  per camera. Each tracked person keeps one best face per pass, even after walking behind something. Faces
+  are read at the camera's full resolution, split off the same decode as detection, so a camera's stream
+  is still decoded once. At Debug, the Vision Service log says why each look at a face was dropped or how
+  close it came to a name. YuNet (MIT) and AuraFace (Apache-2.0) download when first needed, and your own
+  models (such as InsightFace buffalo_l) can go in `models/faces`. Once a clear face is seen, the person's
+  snapshot is taken from that full-resolution frame, so it shows their face, not just their back. Only
+  clear faces are kept: at least **Smallest face to keep** (40 to 120 pixels) and above **Minimum face
+  clarity**, both set for all cameras. The back or top of a head isn't
+  taken for a face: its landmarks must be laid out like one, and **Face detection confidence** defaults
+  to 75% (a saved 50% moves up too). **Remove unclear faces** on the People page clears out the rest,
+  including backs of heads placed by hand.
+- **People.** Alike faces group into people. Name, merge, split, hide, and delete people, add one from a
+  photo, pick each one's picture from their snapshots, and see where and when each was seen. Merged people
+  are recognized in every look they were merged from. Reference faces leave out copies and faces unlike
+  any of the person's others, so a stray back of a head doesn't stop them being recognized. **Not this
+  person** puts a face back with the unassigned faces. Needs the new **Faces.View** and **Faces.Edit**
+  permissions.
+- **Face alerts.** **Known person arrives** (for chosen people, or anyone named) and **Unknown person**,
+  each with camera, zone, and schedule filters.
+- **Names on snapshots and live video.** Badges with the names of recognized people on snapshots, a person
+  filter on the Snapshots page, and a **Names** switch for live video.
+- **Activity by person.** The Activity page narrows to chosen people, and Scene can draw the paths they
+  walked.
+- **AI accelerator modules (experimental).** Object detection can run on an Intel NPU (Core Ultra,
+  through OpenVINO), a Google Coral Edge TPU (USB, PCIe, or M.2), or a Hailo-8 or Hailo-8L, chosen under
+  the node's **Accelerator** setting. All three are experimental and not yet tested on real hardware.
+  Auto never picks one. The Coral has a built-in model (SSDLite MobileDet), downloaded on first use. For
+  the Hailo, bring your own `.hef`. Your own `.tflite` or `.hef` models work with a `.json` sidecar, and
+  the only one in the models folder is used without picking it. One module serves all of a node's
+  cameras, dropping frames rather than falling behind, and faces stay on the GPU or CPU. Coral and Hailo
+  are Linux only, and the Docker node image includes the Coral runtime. Rockchip NPU support is also
+  untested: it needs an ARM64 build, which doesn't exist yet.
+- **Cameras by RTSP URL.** A camera without ONVIF can be added by its main stream address, and
+  optionally a sub stream on the same camera, under **Connect with → RTSP URL**. A user name and
+  password written into an address are moved to the camera's encrypted credentials. **Test stream**
+  checks each stream from the server without saving: whether it answers, whether the credentials
+  work (Digest or Basic), and its video and audio codecs. Re-probe and the daily re-probe do the same.
+  These cameras record, play back, and run motion, AI, and face detection like any other, and show an
+  **RTSP** badge in the camera list. PTZ, camera events, event tags, device settings, multi-channel
+  splitting, vendor integrations, and ONVIF two-way audio still need ONVIF.
+- **RTSP tests.** The test suite has a small RTSP server: probe tests check DESCRIBE, Digest
+  authentication, and codecs, and an end-to-end test records an H.264 test stream with the node's own
+  recorder and ffmpeg arguments. The Linux workflow installs ffmpeg so it runs there.
+
+### ⚙️ Changed
+
+- **README.** Covers faces, People, accelerator modules, and cameras by RTSP URL, lists .NET 10.0.16,
+  and has a shorter list of known limitations.
+- **Translations.** Faces, People, and face alerts are translated in all nine languages, interface and
+  Help. Cameras by RTSP URL are in English for now.
+- **Code scanning.** The three newest findings are fixed or reviewed: two recording timeouts state how they
+  handle cancellation, and an ONVIF protocol identifier flagged as an insecure address is marked as such.
+- **Dependencies follow the latest patches.** .NET packages, other libraries, the Docker base images,
+  and the build tools now float within their major version, so each build gets the newest fixes.
+  ONNX Runtime and the packages tied to it, the CUDA and TensorRT libraries, and the Linux ICU stay on
+  exact versions for compatibility.
+
+### 🛠️ Fixed
+
+- **"Object" listed twice in the snapshot widget.** The dashboard's latest-detections widget showed two
+  identical "Object" choices, one for what the camera reports and one for AI detection. They're now one.
+- **MSI upgrades no longer ask again.** Running the Node, Proxy, or Web installer over an existing
+  install without "Run as administrator" no longer asks for the registration key and certificate
+  password again. The dialogs couldn't see into the locked-down `%ProgramData%\LarisVMS`, so they
+  treated the machine as unregistered. The elevated install step now checks those values.
+
+### 🔒 Security
+
+- **.NET 10.0.16.** The installers include the .NET 10.0.16 runtime, and LarisVMS uses the 10.0.16
+  ASP.NET Core, Entity Framework Core, and other .NET libraries. This fixes two .NET denial-of-service
+  vulnerabilities (CVE-2026-128145 and CVE-2026-136581). Built with the .NET SDK 10.0.405, which
+  `global.json` now requires.
+
 ## [0.223.2] - 2026-11-25
 
 ### ⚙️ Changed
@@ -2271,7 +2349,8 @@ Only the 10 most recent versions are kept in this file. Older entries are archiv
 - [v0.21.1 – v0.40.0](changelog-archive/v0.21.1-to-v0.40.0.md) (2026-08-09 – 2026-08-11)
 - [v0.1.0 – v0.21.0](changelog-archive/v0.1.0-to-v0.21.0.md) (2026-08-08 – 2026-08-09)
 
-[Unreleased]: https://github.com/billacuda/LarisVMS/compare/v0.223.2...HEAD
+[Unreleased]: https://github.com/billacuda/LarisVMS/compare/v0.224.0...HEAD
+[0.224.0]: https://github.com/billacuda/LarisVMS/compare/v0.223.2...v0.224.0
 [0.223.2]: https://github.com/billacuda/LarisVMS/compare/v0.223.1...v0.223.2
 [0.223.1]: https://github.com/billacuda/LarisVMS/compare/v0.223.0...v0.223.1
 [0.223.0]: https://github.com/billacuda/LarisVMS/compare/v0.222.2...v0.223.0

@@ -20,8 +20,16 @@ namespace LarisVMS.Infrastructure.Services;
 /// never touches SecretProtection itself — encryption stays entirely in the Infrastructure/data
 /// layer, per the plan's security section.
 /// </summary>
-public class CameraService(ApplicationDbContext db, Func<HttpClient> httpClientFactory) : ICameraService
+public class CameraService(ApplicationDbContext db, Func<HttpClient> httpClientFactory, IRtspProbe? rtspProbe = null) : ICameraService
 {
+    // Cameras added by RTSP URL are probed with an RTSP DESCRIBE instead of ONVIF.
+    private readonly IRtspProbe _rtspProbe = rtspProbe ?? new LarisVMS.Infrastructure.Rtsp.RtspProbe();
+
+    /// <summary>ProfileToken of the stream rows a camera added by RTSP URL has: no ONVIF profile
+    /// behind them, just the address it was added with.</summary>
+    public const string RtspMainToken = "rtsp-main";
+    public const string RtspSubToken = "rtsp-sub";
+
     // Username/Password are deliberately left out of these two projections. SecretProtection.Unprotect
     // is fail-loud by design (a credential that silently degraded to unusable ciphertext would be worse
     // than an error), but EF materializes every selected column for a row in one pass — so a single
@@ -94,24 +102,49 @@ public class CameraService(ApplicationDbContext db, Func<HttpClient> httpClientF
 
     public async Task<Camera> AddAsync(AddCameraRequest request, CancellationToken ct = default)
     {
-        if (!Uri.TryCreate(request.DeviceServiceUri, UriKind.Absolute, out var deviceUri))
-            throw new ArgumentException(Loc.T("server.camera.deviceServiceUriIsNot"), nameof(request));
-
-        var camera = new Camera
+        Camera camera;
+        if (!string.IsNullOrWhiteSpace(request.MainStreamUri))
         {
-            Id = Guid.NewGuid(),
-            Name = request.Name,
-            Host = deviceUri.Host,
-            // Uri.Port already resolves to the scheme's real default (80 for http, 443 for https)
-            // when the URI has no explicit port — IsDefaultPort ? 80 : ... previously hardcoded 80
-            // even for an https:// URI with no explicit port, mislabeling the stored port.
-            OnvifPort = deviceUri.Port,
-            DeviceServiceUri = request.DeviceServiceUri,
-            Username = string.IsNullOrWhiteSpace(request.Username) ? null : request.Username,
-            Password = string.IsNullOrWhiteSpace(request.Password) ? null : request.Password,
-            IsEnabled = true,
-            CreatedAt = DateTime.UtcNow
-        };
+            // Added by RTSP URL, without ONVIF: no device service address, and the streams are the
+            // addresses given, with any credentials written into them moved to the encrypted columns.
+            var (main, sub) = LarisVMS.Infrastructure.Rtsp.RtspCameraUris.ParsePair(request.MainStreamUri, request.SubStreamUri);
+            var (username, password) = LarisVMS.Infrastructure.Rtsp.RtspCameraUris.Credentials(request.Username, request.Password, main, sub);
+            camera = new Camera
+            {
+                Id = Guid.NewGuid(),
+                Name = request.Name,
+                Host = main.Uri.Host,
+                DeviceServiceUri = string.Empty,
+                Username = string.IsNullOrWhiteSpace(username) ? null : username,
+                Password = string.IsNullOrEmpty(password) ? null : password,
+                IsEnabled = true,
+                CreatedAt = DateTime.UtcNow
+            };
+            camera.Streams.Add(new CameraStream { Id = Guid.NewGuid(), Role = CameraStreamRole.Main, RtspUri = main.Uri.ToString(), ProfileToken = RtspMainToken });
+            if (sub is not null)
+                camera.Streams.Add(new CameraStream { Id = Guid.NewGuid(), Role = CameraStreamRole.Sub, RtspUri = sub.Uri.ToString(), ProfileToken = RtspSubToken });
+        }
+        else
+        {
+            if (!Uri.TryCreate(request.DeviceServiceUri, UriKind.Absolute, out var deviceUri))
+                throw new ArgumentException(Loc.T("server.camera.deviceServiceUriIsNot"), nameof(request));
+
+            camera = new Camera
+            {
+                Id = Guid.NewGuid(),
+                Name = request.Name,
+                Host = deviceUri.Host,
+                // Uri.Port already resolves to the scheme's real default (80 for http, 443 for https)
+                // when the URI has no explicit port — IsDefaultPort ? 80 : ... previously hardcoded 80
+                // even for an https:// URI with no explicit port, mislabeling the stored port.
+                OnvifPort = deviceUri.Port,
+                DeviceServiceUri = request.DeviceServiceUri,
+                Username = string.IsNullOrWhiteSpace(request.Username) ? null : request.Username,
+                Password = string.IsNullOrWhiteSpace(request.Password) ? null : request.Password,
+                IsEnabled = true,
+                CreatedAt = DateTime.UtcNow
+            };
+        }
 
         // One initial group at creation time, same UX as before this camera could belong to several —
         // more groups are added afterward via SetCameraGroupsAsync (Cameras/Edit's own picker, or
@@ -140,10 +173,18 @@ public class CameraService(ApplicationDbContext db, Func<HttpClient> httpClientF
         bool isEnabled, long? quotaBytes, string? deviceServiceUri = null,
         bool aiDetectionEnabled = false, MotionDetectionSource? motionDetectionSource = null,
         bool serverMotionEnabled = true,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? mainStreamUri = null, string? subStreamUri = null)
     {
         var camera = await db.Cameras.FirstOrDefaultAsync(c => c.Id == id, ct)
             ?? throw new InvalidOperationException(Loc.T("server.camera.cameraNotFound"));
+
+        if (camera.IsRtspOnly && !string.IsNullOrWhiteSpace(mainStreamUri))
+        {
+            await UpdateRtspCameraAsync(camera, name, nodeId, username, password, isEnabled, quotaBytes,
+                aiDetectionEnabled, motionDetectionSource, serverMotionEnabled, mainStreamUri, subStreamUri, ct);
+            return;
+        }
 
         camera.Name = name;
         camera.NodeId = nodeId;
@@ -191,6 +232,99 @@ public class CameraService(ApplicationDbContext db, Func<HttpClient> httpClientF
         }
 
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>UpdateAsync for a camera added by RTSP URL: the same fields, plus its stream addresses
+    /// in place of a device service URL. Stream rows are changed in place (by role), so their Id,
+    /// IsEnabled, and CustomName survive. Moving to another host needs the password typed again, the
+    /// same rule as an ONVIF camera's address.</summary>
+    private async Task UpdateRtspCameraAsync(Camera camera, string name, Guid? nodeId, string? username, string? password,
+        bool isEnabled, long? quotaBytes, bool aiDetectionEnabled, MotionDetectionSource? motionDetectionSource,
+        bool serverMotionEnabled, string mainStreamUri, string? subStreamUri, CancellationToken ct)
+    {
+        var (main, sub) = LarisVMS.Infrastructure.Rtsp.RtspCameraUris.ParsePair(mainStreamUri, subStreamUri);
+        var (newUsername, newPassword) = LarisVMS.Infrastructure.Rtsp.RtspCameraUris.Credentials(username, password, main, sub);
+
+        var hostChanged = !string.Equals(main.Uri.Host, camera.Host, StringComparison.OrdinalIgnoreCase);
+        if (hostChanged && string.IsNullOrEmpty(newPassword) && !string.IsNullOrEmpty(camera.Password))
+            throw new ArgumentException(Loc.T("server.camera.enterTheCameraPasswordAgain"));
+
+        camera.Name = name;
+        camera.NodeId = nodeId;
+        camera.IsEnabled = isEnabled;
+        camera.QuotaBytes = quotaBytes;
+        camera.AiDetectionEnabled = aiDetectionEnabled;
+        camera.MotionDetectionSource = motionDetectionSource;
+        camera.ServerMotionEnabled = serverMotionEnabled;
+        camera.Host = main.Uri.Host;
+        // Blank leaves the stored credential alone, as for every camera.
+        if (!string.IsNullOrWhiteSpace(newUsername)) camera.Username = newUsername;
+        if (!string.IsNullOrEmpty(newPassword)) camera.Password = newPassword;
+
+        var streams = await db.CameraStreams.Where(s => s.CameraId == camera.Id).ToListAsync(ct);
+        var changed = SetRtspStream(streams, camera.Id, CameraStreamRole.Main, main.Uri, RtspMainToken);
+        if (sub is not null)
+        {
+            changed |= SetRtspStream(streams, camera.Id, CameraStreamRole.Sub, sub.Uri, RtspSubToken);
+        }
+        else
+        {
+            var removed = streams.Where(s => s.Role != CameraStreamRole.Main).ToList();
+            db.CameraStreams.RemoveRange(removed);
+            changed |= removed.Count > 0;
+        }
+
+        await db.SaveChangesAsync(ct);
+        // A new address is checked straight away, the way an ONVIF camera's is re-probed. Not fatal:
+        // the change is saved, and the probe's result shows on Cameras/Edit.
+        if (changed || hostChanged)
+            try { await ProbeAsync(camera.Id, ct); } catch { /* surfaced through Re-probe and Test stream */ }
+    }
+
+    private bool SetRtspStream(List<CameraStream> streams, Guid cameraId, CameraStreamRole role, Uri uri, string token)
+    {
+        var address = uri.ToString();
+        var row = streams.FirstOrDefault(s => s.Role == role);
+        if (row is null)
+        {
+            db.CameraStreams.Add(new CameraStream { Id = Guid.NewGuid(), CameraId = cameraId, Role = role, RtspUri = address, ProfileToken = token });
+            return true;
+        }
+        if (row.RtspUri == address) return false;
+        row.RtspUri = address;
+        row.ProfileToken = token;
+        // Measured for the old address; the node reports the new stream's once it connects.
+        row.Codec = null;
+        row.Width = null;
+        row.Height = null;
+        row.HasAudio = false;
+        row.AudioCodec = null;
+        row.AudioSampleRateHz = null;
+        return true;
+    }
+
+    public async Task<IReadOnlyList<(string Role, RtspProbeResult Result)>> TestRtspStreamsAsync(string mainStreamUri, string? subStreamUri,
+        string? username, string? password, Guid? cameraId = null, CancellationToken ct = default)
+    {
+        var (main, sub) = LarisVMS.Infrastructure.Rtsp.RtspCameraUris.ParsePair(mainStreamUri, subStreamUri);
+        var (user, pass) = LarisVMS.Infrastructure.Rtsp.RtspCameraUris.Credentials(username, password, main, sub);
+
+        // Editing a camera: a blank password means the saved one, but only for the host it was saved
+        // for, so the test can't send it to a host of the editor's choosing.
+        if (cameraId is { } id && string.IsNullOrEmpty(pass))
+        {
+            var saved = await db.Cameras.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct);
+            if (saved is not null && string.Equals(saved.Host, main.Uri.Host, StringComparison.OrdinalIgnoreCase))
+            {
+                user ??= saved.Username;
+                pass = saved.Password;
+            }
+        }
+
+        var results = new List<(string, RtspProbeResult)> { (nameof(CameraStreamRole.Main), await _rtspProbe.ProbeAsync(main.Uri, user, pass, ct)) };
+        if (sub is not null)
+            results.Add((nameof(CameraStreamRole.Sub), await _rtspProbe.ProbeAsync(sub.Uri, user, pass, ct)));
+        return results;
     }
 
     public async Task SetCameraGroupsAsync(Guid cameraId, IReadOnlyList<Guid> groupIds, CancellationToken ct = default)
@@ -419,6 +553,9 @@ public class CameraService(ApplicationDbContext db, Func<HttpClient> httpClientF
 
         camera.LastProbedAt = DateTime.UtcNow;
 
+        if (camera.IsRtspOnly)
+            return await ProbeRtspCameraAsync(camera, ct);
+
         if (!Uri.TryCreate(camera.DeviceServiceUri, UriKind.Absolute, out var deviceUri))
         {
             await db.SaveChangesAsync(ct);
@@ -479,6 +616,38 @@ public class CameraService(ApplicationDbContext db, Func<HttpClient> httpClientF
             return new CameraProbeSummary(false, false, false, false, false, false, false, false,
                 false, false, false, false, 0, ex.Message);
         }
+    }
+
+    /// <summary>ProbeAsync for a camera added by RTSP URL: an RTSP DESCRIBE of each enabled stream in
+    /// place of ONVIF. What the SDP says fills in the codecs and audio before a node has connected;
+    /// the node's own reports (resolution, frame rate) follow once it records. There are no ONVIF
+    /// capabilities to read, so every capability is reported off and there are no lenses to split.</summary>
+    private async Task<CameraProbeSummary> ProbeRtspCameraAsync(Camera camera, CancellationToken ct)
+    {
+        var streams = await db.CameraStreams.Where(s => s.CameraId == camera.Id && s.IsEnabled)
+            .OrderBy(s => s.Role).ToListAsync(ct);
+        var answered = 0;
+        string? firstError = null;
+        foreach (var stream in streams)
+        {
+            if (!Uri.TryCreate(stream.RtspUri, UriKind.Absolute, out var uri)) continue;
+            var result = await _rtspProbe.ProbeAsync(uri, camera.Username, camera.Password, ct);
+            if (result.Ok)
+            {
+                answered++;
+                stream.Codec = result.VideoCodec ?? stream.Codec;
+                stream.HasAudio = result.AudioCodec is not null;
+                stream.AudioCodec = result.AudioCodec;
+            }
+            else
+            {
+                firstError ??= Loc.T("server.camera.rtspStreamFailed", new { stream = stream.Role.ToString(), error = result.Error });
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+        return new CameraProbeSummary(false, false, false, false, false, false, false, false,
+            false, false, false, false, answered, firstError, VideoSourceTokens: null);
     }
 
     private async Task UpsertCapabilitiesAsync(Guid cameraId, CameraProbeResult result, CancellationToken ct)

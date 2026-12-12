@@ -33,6 +33,15 @@ Una detección alerta una vez. En una regla que vigila varias cámaras, el enfri
 
 **Movimiento detectado** se dispara en segundos del movimiento, desde la detección de movimiento del servidor o los eventos de movimiento propios de la cámara. Elegí una cámara, las cámaras de un nodo o cualquier cámara. Con una cámara elegida, **Zona** lo limita a una de las zonas de **Movimiento del servidor** de esa cámara; dejalo en **(toda la cámara)** para movimiento en cualquier lugar. Los días y horas **Activa** funcionan igual que para las alertas de detección. Un tramo de movimiento alerta una vez, y el enfriamiento frena el siguiente.
 
+### Alertas de rostro
+
+Con la [detección de rostros](/Help/ai-detection#faces) activa, hay dos tipos más de regla que se disparan en segundos cuando alguien entra en la imagen:
+
+- **Llega una persona conocida**: se reconoce a una persona que nombraste. Marcá las personas por las que alertar, una o varias; no marques ninguna para cualquier persona con nombre. Cada persona tiene su propio enfriamiento, así que dos personas que llegan juntas generan dos alertas.
+- **Persona desconocida**: un rostro que no coincide con nadie que nombraste. Espera tres buenas vistas del rostro (o a que la persona se vaya, si eso pasa antes), para que una sola imagen borrosa no la dispare.
+
+Podés configurar las dos a la vez, y ambas usan la misma **Cámara**, la misma **Zona** (donde está parada la persona) y los mismos días y horarios **Activa** que las alertas de detección. Una persona genera una sola alerta mientras está en la imagen. Las alertas de rostro nombran personas, así que solo se ofrecen y envían a quienes tienen el permiso **Faces.View**.
+
 ### Canales de equipo
 
 Cada regla también puede enviar a listas de correo, webhooks, ntfy, Pushover, Slack y Teams. Activá un canal y completá sus campos. Un webhook también envía qué disparó la alerta, como la cámara y el objeto detectado, algo que [Home Assistant](/Help/home-assistant#alerts-by-webhook) puede usar.

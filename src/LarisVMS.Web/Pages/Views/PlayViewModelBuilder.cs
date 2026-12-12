@@ -69,6 +69,7 @@ public sealed class PlayViewModelBuilder(IViewService viewService, ICameraServic
             PathDissolveSeconds = PathDissolve.Clamp(await settings.GetAsync(PathDissolve.SettingKey, PathDissolve.Default, ct: ct)),
             TalkCameraIds = await cameraAccess.GetAccessibleCameraIdsAsync(user, CameraAccessActions.Talk, ct),
             RecordCameraIds = await RecordableCamerasAsync(user, cameraAccess, permissions, ct),
+            CanSeeFaces = (await permissions.GetGrantedAsync(user, ct)).Has("Faces", "View"),
             // Always computed, even off the tour path — a tour stop reached via a direct link
             // rather than GetTourViewsAsync still needs to advance eventually rather than sitting
             // on this view forever, same fallback PlayModel's own tour branch always used.

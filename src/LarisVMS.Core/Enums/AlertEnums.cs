@@ -46,7 +46,16 @@ public enum AlertConditionType
     /// <summary>Plain motion (server motion or the camera's own motion events, not AI detections or
     /// custom tags) on the rule's camera, a node's cameras, or any camera. With ZoneId, only motion
     /// from that server motion zone. Event-driven like ObjectDetected; once per motion span.</summary>
-    MotionDetected = 8
+    MotionDetected = 8,
+
+    /// <summary>A face that matches nobody named: the Vision Service recognized it three times (or
+    /// the person left) without a match. Camera scope, zone, and schedule as for ObjectDetected; once
+    /// per tracked person, and the cooldown holds the rule.</summary>
+    FaceUnknown = 9,
+
+    /// <summary>A named person recognized: one of the rule's people (AlertRulePerson), or anyone named
+    /// when it lists none. The cooldown is per person, so two people arriving both alert.</summary>
+    FaceRecognized = 10
 }
 
 /// <summary>Where an AlertDelivery sends a firing — the team channels an admin sets up on a rule.

@@ -3,12 +3,16 @@
        toolchain never leaks into the application projects. WiX v5 is MS-RL licensed. -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- Versions float within their major version, like the app's (see the root
+         Directory.Packages.props). The four WiX packages ship together, so they resolve to one
+         release. -->
+    <CentralPackageFloatingVersionsEnabled>true</CentralPackageFloatingVersionsEnabled>
   </PropertyGroup>
   <ItemGroup>
-    <PackageVersion Include="WixToolset.UI.wixext" Version="5.0.2" />
-    <PackageVersion Include="WixToolset.Util.wixext" Version="5.0.2" />
-    <PackageVersion Include="WixToolset.Firewall.wixext" Version="5.0.2" />
-    <PackageVersion Include="WixToolset.Dtf.CustomAction" Version="5.0.2" />
-    <PackageVersion Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" />
+    <PackageVersion Include="WixToolset.UI.wixext" Version="5.*" />
+    <PackageVersion Include="WixToolset.Util.wixext" Version="5.*" />
+    <PackageVersion Include="WixToolset.Firewall.wixext" Version="5.*" />
+    <PackageVersion Include="WixToolset.Dtf.CustomAction" Version="5.*" />
+    <PackageVersion Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.*" />
   </ItemGroup>
 </Project>

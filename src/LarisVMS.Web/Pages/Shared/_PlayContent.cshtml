@@ -87,6 +87,14 @@
                 <input class="form-check-input" type="checkbox" role="switch" id="detectionShowPath" disabled>
                 <label class="form-check-label" for="detectionShowPath">@L["common.path"]</label>
             </div>
+            @if (Model.CanSeeFaces)
+            {
+                @* Names of recognized people over their faces. Needs Moving or Idle (boxes being drawn). *@
+                <div class="form-check form-switch form-check-inline mb-0 me-0">
+                    <input class="form-check-input" type="checkbox" role="switch" id="detectionShowNames" disabled checked>
+                    <label class="form-check-label" for="detectionShowNames">@L["playContent.names"]</label>
+                </div>
+            }
         </div>
         <button type="button" class="btn btn-sm btn-outline-secondary" id="kioskBtn" title="@L["playContent.toggleFullscreenKioskMode"]">@L["playContent.fullscreen"]</button>
         <a class="btn btn-sm btn-outline-secondary" asp-page="/Views/Index">@L["playContent.backToViews"]</a>

@@ -152,6 +152,39 @@ A página **Editar** de uma câmera pode escolher a própria lista em vez da glo
 
 O **limite de jitter** é o menor movimento em pixels que chega a contar, seja qual for o tamanho do objeto. No modo Legado, a **rejeição de jitter de objetos parados** suaviza o tremor de um veículo estacionado distante; ela também pode manter como parado um objeto realmente lento, por isso fica desativada por padrão. Não se aplica ao Padrão, que trata o tremor por conta própria.
 
+## Rostos
+
+A detecção de rostos procura o rosto de cada pessoa rastreada e reconhece as pessoas que você nomeou. Ela vem desativada: ative em **Configurações → Detecção de IA → Rostos**, ou para uma câmera com **Detecção de rostos** na página **Editar** dela. Só funciona em câmeras com a detecção de IA ativa, porque procura rostos nas pessoas que essa detecção rastreia.
+
+- **Um rosto por passagem.** Enquanto uma pessoa é rastreada, o rosto dela é olhado algumas vezes por segundo e só a melhor vista é mantida: a maior, mais nítida e mais de frente. Quem passa atrás de uma árvore e sai pelo mesmo caminho continua sendo uma pessoa, com um rosto, e não uma pilha de rostos quase iguais.
+- **Resolução total.** As imagens de detecção têm só cerca de 640 pixels de largura, pouco para um rosto a mais de alguns metros. Por isso, uma câmera com rostos ativos também lê o stream em resolução total (até 1920 pixels) algumas vezes por segundo, só para rostos. Rostos precisam de pixels: o stream **Principal**, ou um substream de pelo menos 720p (**Stream de detecção** na página **Editar** da câmera), funciona melhor. **Menor rosto a reconhecer** (40 pixels por padrão) ignora rostos pequenos demais para distinguir; eles ainda contam como rosto.
+- **Agrupamento.** Rostos parecidos são agrupados automaticamente em pessoas, como fazem os apps de fotos. Um grupo começa quando três rostos parecidos são encontrados (**Rostos para criar um grupo**), e **Distância de agrupamento** define o quanto precisam se parecer.
+- **Dar nome.** A página **Pessoas** mostra cada grupo. Dê um nome a um, e essa pessoa passa a ser reconhecida em todas as câmeras: ao vivo, nas capturas, na página Atividade e nos alertas. **Adicionar uma pessoa a partir de uma foto** dá nome a alguém antes mesmo de passar por uma câmera.
+- **Corrigir erros.** Se uma pessoa aparece em vários grupos (por exemplo, um de dia e um à noite no infravermelho), mescle-os: cada aparência dela passa a contar como essa única pessoa. Cada pessoa guarda até 20 rostos de referência, escolhidos para cobrir suas diferentes aparências (até 40 para pessoas mescladas), para que qualquer uma seja reconhecida. Na página de uma pessoa, marque rostos para movê-los para outra, ou marque-os como **Não é esta pessoa**, e o agrupamento não os coloca de volta. **Talvez a mesma pessoa** sugere grupos para mesclar.
+- **Nomes nas capturas e no vídeo ao vivo.** Ative **Nomes nas capturas** para mostrar quem foi reconhecido em cada captura e filtrar capturas por pessoa. Ao vivo, **Nomes** (ao lado de Em movimento, Parado e Cor) mostra o nome das pessoas reconhecidas acima do rosto.
+- **Atividade.** Na página **Atividade**, marque pessoas em **Pessoas** para ver só quando e onde foram vistas. Em **Cena**, **Mostrar seus trajetos** desenha os trajetos feitos sobre o mapa de calor, enquanto essas gravações forem mantidas.
+- **Quem pode ver.** A permissão **Faces.View** mostra pessoas, nomes, selos e a atividade delas. **Faces.Edit** dá nome, mescla, move e exclui. Para quem não tem Faces.View, o servidor remove os nomes em vez de só escondê-los. Dar nome, mesclar e excluir ficam registrados no log de auditoria.
+- **Por quanto tempo os rostos ficam.** Os rostos vão embora junto com as gravações. **Manter rostos desconhecidos** mantém, em vez disso, os rostos de pessoas que ninguém nomeou por esse número de dias (0 os mantém enquanto as gravações existirem). Os rostos de referência de uma pessoa nomeada ficam até você excluí-la. As miniaturas dos rostos ficam no banco de dados do servidor.
+- **Máscaras de privacidade.** Um rosto dentro de uma área de privacidade nunca é guardado.
+
+Reconhecimento facial gera dados biométricos. Em muitos lugares (a LGPD no Brasil, o GDPR na UE e no Reino Unido, o BIPA de Illinois e outros), gravá-los exige base legal, aviso ou consentimento. Confira o que vale para você antes de ativar e mantenha **Manter rostos desconhecidos** curto.
+
+## Modelos de rosto
+
+Dois modelos vêm embutidos e são baixados do servidor na primeira vez que um gravador precisa deles (o servidor precisa de acesso de saída ao Hugging Face uma vez, ou copie os arquivos para a pasta `detection-models` dele):
+
+- **yunet** encontra rostos: o YuNet do OpenCV (licença MIT), cerca de 230 KB, rápido o bastante numa CPU.
+- **auraface** reconhece: o AuraFace v1 da fal (Apache 2.0), um modelo no estilo ArcFace com embeddings de 512 valores, cerca de 260 MB.
+
+Para usar o seu, como o buffalo_l da InsightFace onde a licença dele permitir, coloque os arquivos `.onnx` em `models/faces` em cada gravador, cada um ao lado de um arquivo `.json` com o mesmo nome, e digite o nome do modelo (o nome do arquivo sem `.onnx`) em **Modelos de rosto**:
+
+```json
+{ "task": "face-detection", "decoder": "scrfd", "inputSize": 640 }
+{ "task": "face-embedding", "embeddingModel": "buffalo_l-w600k_r50" }
+```
+
+Rostos reconhecidos por um modelo não podem ser comparados com os de outro. Depois de trocar o modelo de reconhecimento, as pessoas são reconhecidas de novo conforme chegam rostos novos, e os rostos de referência delas são refeitos a partir desses.
+
 ## Backend externo
 
 **Serviço HTTP externo** não executa nenhum modelo no nó. Cada quadro é enviado a um servidor de inferência que você mantém, que devolve as caixas em JSON. Use para modelos que o LarisVMS não inclui, ou para nós sem GPU. O rastreamento, as capturas, a linha do tempo e a sobreposição ao vivo funcionam do mesmo jeito.

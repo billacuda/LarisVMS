@@ -62,5 +62,10 @@ public static class PermissionCatalog
         // Live video for other programs (Home Assistant, ffmpeg, VLC) over /api/v1. Not granted to any
         // role by default: an admin turns it on for the role an integration's key is bound to.
         new("Live", "Stream", "Stream live video to other programs (API keys, Home Assistant)"),
+
+        // Face recognition: see people, their names (snapshots, live video, alerts), and where and
+        // when they appeared; and name, merge, split, and delete them.
+        new("Faces", "View", "See recognized people and where they appeared"),
+        new("Faces", "Edit", "Name, merge, split, and delete people"),
     ];
 }

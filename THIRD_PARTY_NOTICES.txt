@@ -80,6 +80,30 @@ Intel.ML.OnnxRuntime.EP.OpenVINO (OpenVINO execution provider plugin for ONNX Ru
     The package's own third-party-programs.txt, shipped in that folder, lists every bundled
     component and its license text.
 
+TensorFlow Lite C library (libtensorflowlite_c.so, TensorFlow v2.19.1)
+    Apache-2.0
+    https://github.com/tensorflow/tensorflow
+    Copyright (c) The TensorFlow Authors
+    Built unmodified from source at the v2.19.1 tag (commit f4247ebb) by tools/build-tflite-c.sh,
+    committed as third_party/tflite/linux-x64/libtensorflowlite_c.so (see the README there), and staged in
+    onnxruntime-backends/tflite/ on Linux x64 nodes, where the Vision Service loads it to run models
+    on a Google Coral Edge TPU. Its build pulls in XNNPACK, FlatBuffers, Abseil, Eigen, ruy, gemmlowp,
+    farmhash, FFT2D, pthreadpool, cpuinfo and FP16 (Apache-2.0, BSD-3-Clause and MIT; see each
+    project's license in the TensorFlow build tree).
+
+libedgetpu (Edge TPU runtime, feranick build 16.0TF2.19.1) — Docker node image only
+    Apache-2.0
+    https://github.com/feranick/libedgetpu (a maintained build of https://github.com/google-coral/libedgetpu)
+    Copyright (c) Google LLC
+    Installed unmodified in the node Docker image from its release .deb, SHA-256 pinned. Not shipped
+    in the node packages: there, the libedgetpu1-std package is installed separately.
+
+Built-in Coral model (downloaded by the server on first use, never shipped in a package)
+    SSDLite MobileDet COCO, Edge TPU compile (ssdlite_mobiledet_coco_qat_postprocess_edgetpu.tflite),
+    Apache-2.0, Copyright (c) Google LLC, https://github.com/google-coral/test_data (commit 104342d2).
+    HailoRT and Rockchip's RKNN runtime are proprietary, and Hailo and RKNN models are the user's own;
+    LarisVMS only loads them when installed.
+
 SkiaSharp
     MIT
     https://github.com/mono/SkiaSharp
@@ -195,6 +219,19 @@ YOLOX (nano, tiny, s, m, l, x)
     Apache-2.0 — https://github.com/Megvii-BaseDetection/YOLOX (Megvii)
     The default detection model. ONNX weights are not bundled: the LarisVMS server downloads them
     from the upstream YOLOX GitHub releases on first use and passes them on to its recorder nodes.
+
+YuNet (face_detection_yunet_2023mar)
+    MIT — https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet (OpenCV, Shiqi Yu et al.)
+    The built-in face detector (Faces.Enabled). Not bundled: the LarisVMS server downloads it from
+    huggingface.co/opencv/face_detection_yunet (a pinned commit, SHA-256 checked) the first time a
+    recorder has a camera with faces on, and passes it on to its recorder nodes.
+
+AuraFace v1 (glintr100.onnx)
+    Apache-2.0 — https://huggingface.co/fal/AuraFace-v1 (fal)
+    The built-in face recognizer, downloaded the same way as YuNet. Only the recognizer is used: the
+    SCRFD face detector that repository also carries is InsightFace's, licensed for non-commercial use
+    only, and is never downloaded. InsightFace's own models (such as buffalo_l) are never shipped or
+    downloaded by LarisVMS; an operator may drop them into models/faces where their license allows.
 
 RF-DETR is a reserved model-family option (rendered disabled in the admin picker) with no weights
 fetched or shipped yet.

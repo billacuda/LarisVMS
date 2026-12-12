@@ -56,12 +56,17 @@ public sealed class InferenceProfile
         PadTop = padTop;
     }
 
-    public static InferenceProfile Create(int sourceWidth, int sourceHeight, AspectMode mode, int networkSize = DefaultNetworkSize)
+    /// <param name="fixedModelInput">True for an AI accelerator module's model, whose input size is
+    /// whatever it was compiled for (SSD MobileNet's 300, say): any positive even size is accepted
+    /// then. ONNX models keep the multiple-of-32 rule their strided backbones need.</param>
+    public static InferenceProfile Create(int sourceWidth, int sourceHeight, AspectMode mode, int networkSize = DefaultNetworkSize,
+        bool fixedModelInput = false)
     {
         if (sourceWidth <= 0 || sourceHeight <= 0)
             throw new ArgumentOutOfRangeException(nameof(sourceWidth), "Source dimensions must be positive.");
-        if (networkSize <= 0 || networkSize % 32 != 0)
-            throw new ArgumentOutOfRangeException(nameof(networkSize), "Network size must be a positive multiple of 32.");
+        if (fixedModelInput ? networkSize <= 0 || networkSize % 2 != 0 : networkSize <= 0 || networkSize % 32 != 0)
+            throw new ArgumentOutOfRangeException(nameof(networkSize),
+                fixedModelInput ? "Network size must be a positive even number." : "Network size must be a positive multiple of 32.");
 
         return mode switch
         {

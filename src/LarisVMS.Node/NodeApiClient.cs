@@ -77,6 +77,14 @@ public class NodeApiClient
         return (await response.Content.ReadFromJsonAsync<NodeHeartbeatResponse>(ct))!;
     }
 
+    /// <summary>Faces: every named person and their reference embeddings, for the Vision Service.</summary>
+    public async Task<VisionFaceGallery?> GetFaceGalleryAsync(CancellationToken ct)
+    {
+        var response = await _http.GetAsync("api/nodes/face-gallery", ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<VisionFaceGallery>(ct);
+    }
+
     public async Task<NodeConfigResponse> GetConfigAsync(CancellationToken ct)
     {
         var response = await _http.GetAsync("api/nodes/config", ct);

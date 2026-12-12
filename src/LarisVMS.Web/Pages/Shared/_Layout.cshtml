@@ -36,6 +36,8 @@
     var showExports = nav.Has("Exports", "View");
     var showBookmarks = nav.Has("Playback", "View");
     var showSnapshots = nav.Has("Playback", "View");
+    // People/Index requires Faces.View — same check as MainLayout.razor's People item.
+    var showPeople = nav.Has("Faces", "View");
     var showViews = nav.Has("Views", "View");
     var showCameras = nav.Has("Cameras", "View");
     var showNodes = nav.Has("Nodes", "Edit");
@@ -195,6 +197,10 @@
                 {
                     <a class="lv-navitem@(IsActive("/Snapshots") ? " active" : "")" href="/Snapshots" aria-current="@(IsActive("/Snapshots") ? "page" : null)"><span aria-hidden="true">📸</span> @L["nav.snapshots"]</a>
                     <a class="lv-navitem@(IsActive("/Activity") ? " active" : "")" href="/Activity" aria-current="@(IsActive("/Activity") ? "page" : null)"><span aria-hidden="true">🔥</span> @L["nav.activity"]</a>
+                }
+                @if (showPeople)
+                {
+                    <a class="lv-navitem@(IsActive("/People") ? " active" : "")" href="/People" aria-current="@(IsActive("/People") ? "page" : null)"><span aria-hidden="true">👤</span> @L["nav.people"]</a>
                 }
                 @if (showViews)
                 {

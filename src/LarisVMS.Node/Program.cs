@@ -1145,6 +1145,39 @@ app.MapGet("/vision/models", async (HttpContext ctx, NodeWorker worker, SeenToke
     }
 });
 
+// Faces: enroll a person from an uploaded photo. LarisVMS.Web relays the picture here (signed
+// node-control token, like /vision/models), and this hands it to the Vision Service, which returns
+// each face's embedding and thumbnail. Nothing is stored on the node.
+app.MapPost("/faces/enroll", async (HttpContext ctx, EnrollPhotoRequest request, NodeWorker worker, SeenTokenCache seenTokens) =>
+{
+    var token = ExtractToken(ctx);
+    var currentKey = worker.MediaSigningKey;
+    if (currentKey is null)
+    {
+        ctx.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        return;
+    }
+    if (!MediaToken.TryValidateNodeControl(token, "faces-enroll", currentKey, out var tokenError, out var tokenJti) || !seenTokens.TryConsume(tokenJti))
+    {
+        ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        await ctx.Response.WriteAsync(string.IsNullOrEmpty(tokenError) ? "token already used" : tokenError);
+        return;
+    }
+
+    try
+    {
+        var response = await worker.VisionHttpClient.PostAsJsonAsync("/faces/enroll", request, ctx.RequestAborted);
+        ctx.Response.StatusCode = (int)response.StatusCode;
+        ctx.Response.ContentType = "application/json";
+        await response.Content.CopyToAsync(ctx.Response.Body, ctx.RequestAborted);
+    }
+    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+    {
+        ctx.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        await ctx.Response.WriteAsync("The Vision Service isn't running on this node.");
+    }
+});
+
 // Export trigger — POSTed by LarisVMS.Web's ExportJobDispatcher, never reached by a browser
 // directly. Token binds cameraId + exportItemId (MediaToken.IssueForExport/TryValidateExport)
 // rather than a specific file the way /playback-segment's does, since the whole point of this call

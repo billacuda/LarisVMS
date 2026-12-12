@@ -50,6 +50,8 @@ Die **Einstellungen → Berechtigungsmatrix** legt fest, welche Aktionen jede Ro
 
 **Manuelle Aufzeichnung starten und stoppen** steuert die Aufnahmetaste auf Live-Kacheln. Es benötigt außerdem den unten genannten Kamerazugriff **Aufzeichnung**.
 
+**See recognized people** (Faces.View) zeigt die Seite „Personen“, Namen auf Schnappschüssen und im Live-Video, Personen auf der Seite „Aktivität“ und Gesichtsalarme. **Name, merge, split, and delete people** (Faces.Edit) ändert sie. System Admin und Security Manager haben beide, Investigator/Auditor hat die erste. Gesichter folgen trotzdem dem Kamerazugriff: Jeder sieht nur die Gesichter von Kameras, die er wiedergeben darf. Siehe [Gesichter](/Help/ai-detection#faces).
+
 ## Kamerazugriff
 
 **Einstellungen → Kamerazugriff** bestimmt, welche Kameras jede Rolle nutzen darf: jede Kamera, eine Gruppe oder einzelne Kameras, getrennt für Ansehen, Wiedergabe, Export, PTZ, Sprechen (Gegensprechen), Konfigurieren und Aufzeichnung (manuelle Aufzeichnung). Eine Rolle **ohne Freigaben hat keine Kameras**; Super-Admin hat immer jede Kamera. Der Export reicht nie weiter als die Wiedergabe. Beim Upgrade von einer Version, in der Rollen ohne Freigaben jede Kamera nutzen konnten, wird eine Freigabe „Alle Kameras“ hinzugefügt, damit der Zugriff jeder Rolle und jedes Benutzers gleich bleibt.

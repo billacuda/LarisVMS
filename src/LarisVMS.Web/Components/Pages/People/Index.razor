@@ -1,0 +1,235 @@
+@page "/People"
+@attribute [Authorize("Faces.View")]
+@using System.Security.Claims
+@using LarisVMS.Core
+@using LarisVMS.Core.Dtos
+@using LarisVMS.Core.Interfaces
+@inject IFaceService FaceService
+@inject ICameraAccessService CameraAccess
+@inject Microsoft.AspNetCore.Authorization.IAuthorizationService AuthorizationService
+
+<PageTitle>@L["nav.people"] - @AppName</PageTitle>
+
+<h1>@L["nav.people"]</h1>
+<p class="text-muted small">@L["people.intro"] <a href="/Help/ai-detection#faces">@L["common.learnMore"]</a></p>
+
+@if (StatusText is { } status)
+{
+    <div class="alert @(StatusIsError ? "alert-warning" : "alert-success") py-2" role="status">@status</div>
+}
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <a class="btn btn-sm @(ShowHidden ? "btn-secondary" : "btn-outline-secondary")" href="@Url(!ShowHidden)">@L["people.showHidden"]</a>
+    @if (CanEdit && UnclearCount > 0)
+    {
+        <form method="post" action="/people/faces/remove-unclear" class="d-inline"
+              data-confirm="@L["people.removeUnclearConfirm", new { count = UnclearCount }]">
+            <AntiforgeryToken />
+            <button type="submit" class="btn btn-sm btn-outline-danger" title="@L["people.removeUnclearHint"]">@L["people.removeUnclear", new { count = UnclearCount }]</button>
+        </form>
+    }
+</div>
+
+@if (CanEdit)
+{
+    <details class="card mb-3">
+        <summary class="card-header small fw-semibold">@L["people.enrollTitle"]</summary>
+        <div class="card-body">
+            <form method="post" action="/people/enroll" enctype="multipart/form-data" class="row g-2 align-items-end">
+                <AntiforgeryToken />
+                <div class="col-sm-5">
+                    <label class="form-label small" for="enrollFile">@L["people.enrollPhoto"]</label>
+                    <input type="file" id="enrollFile" name="file" class="form-control form-control-sm" accept="image/*" required />
+                </div>
+                <div class="col-sm-4">
+                    <label class="form-label small" for="enrollName">@L["people.name"]</label>
+                    <input type="text" id="enrollName" name="name" class="form-control form-control-sm" maxlength="100" required />
+                </div>
+                <div class="col-sm-3">
+                    <button type="submit" class="btn btn-sm btn-primary w-100">@L["people.enroll"]</button>
+                </div>
+                <div class="col-12 form-text">@L["people.enrollHint"]</div>
+            </form>
+        </div>
+    </details>
+
+    if (Suggestions.Count > 0)
+    {
+        <section class="mb-3">
+            <h2 class="h6">@L["people.suggestions"]</h2>
+            <div class="d-flex flex-wrap gap-2">
+                @foreach (var s in Suggestions)
+                {
+                    var keep = s.NameA is not null ? s.A : s.B;
+                    var other = keep == s.A ? s.B : s.A;
+                    <form method="post" action="/people/merge" class="card p-2 d-flex flex-row align-items-center gap-2">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="keepId" value="@keep" />
+                        <input type="hidden" name="mergeIds" value="@other" />
+                        <input type="hidden" name="returnUrl" value="/People" />
+                        <a href="/People/@s.A"><img src="/people/@s.A/cover" alt="" width="48" height="48" class="rounded object-fit-cover" loading="lazy" /></a>
+                        <span class="small">@(s.NameA ?? L["people.unnamed"].Value)</span>
+                        <span class="text-muted small">≈</span>
+                        <a href="/People/@s.B"><img src="/people/@s.B/cover" alt="" width="48" height="48" class="rounded object-fit-cover" loading="lazy" /></a>
+                        <span class="small">@(s.NameB ?? L["people.unnamed"].Value)</span>
+                        <button type="submit" class="btn btn-sm btn-outline-primary">@L["people.merge"]</button>
+                    </form>
+                }
+            </div>
+        </section>
+    }
+}
+
+@if (People.Count == 0 && Ungrouped.Items.Count == 0)
+{
+    <p class="text-muted">@L["people.none"]</p>
+}
+else if (People.Count > 0)
+{
+    <form method="post" action="/people/merge" id="peopleMergeForm">
+        <AntiforgeryToken />
+        <input type="hidden" name="returnUrl" value="@Url(ShowHidden)" />
+        @if (CanEdit)
+        {
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2 small">
+                <label for="keepId">@L["people.mergeTickedInto"]</label>
+                <select id="keepId" name="keepId" class="form-select form-select-sm" style="max-width: 16rem;">
+                    @foreach (var p in People)
+                    {
+                        <option value="@p.Id">@(p.Name ?? L["people.unnamedWithCount", new { count = p.FaceCount }].Value)</option>
+                    }
+                </select>
+                <button type="submit" class="btn btn-sm btn-outline-primary">@L["people.merge"]</button>
+                <span class="text-muted">@L["people.mergeHint"]</span>
+            </div>
+        }
+        @* Named people first, alphabetically (ListPeopleAsync's order), then the unnamed groups. *@
+        @foreach (var (heading, group) in new[] { (L["people.named"].Value, People.Where(p => p.Name is not null).ToList()), (L["people.unnamedPeople"].Value, People.Where(p => p.Name is null).ToList()) })
+        {
+        if (group.Count == 0) continue;
+        <h2 class="h6 mt-3">@heading <span class="badge bg-secondary fw-normal">@group.Count</span></h2>
+        <div class="people-grid">
+            @foreach (var p in group)
+            {
+                <div style="min-width: 0;">
+                    <div class="card h-100 @(p.IsHidden ? "opacity-50" : "")">
+                        <a href="/People/@p.Id">
+                            <img src="/people/@p.Id/cover" alt="@(p.Name ?? L["people.unnamed"].Value)" loading="lazy" class="card-img-top"
+                                 style="aspect-ratio: 1; object-fit: cover; background: var(--bs-secondary-bg);" data-on-error="hide-show-next" />
+                            <div class="d-none text-muted small text-center align-items-center justify-content-center" style="aspect-ratio: 1; background: var(--bs-secondary-bg);">👤</div>
+                        </a>
+                        <div class="card-body p-1 small">
+                            <div class="d-flex align-items-center gap-1">
+                                @if (CanEdit)
+                                {
+                                    <input type="checkbox" class="form-check-input mt-0" name="mergeIds" value="@p.Id" aria-label="@L["people.selectForMerge"]" />
+                                }
+                                <a href="/People/@p.Id" class="fw-semibold text-truncate @(p.Name is null ? "text-muted fst-italic" : "")">@(p.Name ?? L["people.unnamed"].Value)</a>
+                            </div>
+                            <div class="text-muted">@L.Plural("people.faceCount", p.FaceCount)</div>
+                            @if (p.LastSeenUtc is { } last)
+                            {
+                                <div class="text-muted text-truncate">@L["people.lastSeen"] <time datetime="@last.ToUtcIso()" data-local="g">@last.ToLocalTime().ToString("g")</time></div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+        }
+    </form>
+}
+
+@if (Ungrouped.Items.Count > 0)
+{
+    <section class="mt-4">
+        <h2 class="h6">@L["people.ungroupedFaces"] <span class="badge bg-secondary fw-normal">@Ungrouped.Total</span></h2>
+        <p class="small text-muted mb-2">@L["people.ungroupedHint"]</p>
+        <form method="post" action="/people/faces/move">
+            <AntiforgeryToken />
+            <input type="hidden" name="returnUrl" value="@Url(ShowHidden)" />
+            @if (CanEdit)
+            {
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2 small">
+                    <span>@L["people.tickedFaces"]</span>
+                    <select name="targetPersonId" class="form-select form-select-sm" style="max-width: 16rem;" aria-label="@L["people.moveTo"]">
+                        <option value="">@L["people.newPerson"]</option>
+                        @foreach (var p in MoveTargets)
+                        {
+                            <option value="@p.Id">@(p.Name ?? L["people.unnamedWithCount", new { count = p.FaceCount }].Value)</option>
+                        }
+                    </select>
+                    <button type="submit" class="btn btn-sm btn-outline-primary">@L["people.move"]</button>
+                </div>
+            }
+            <div class="people-grid">
+                @foreach (var f in Ungrouped.Items)
+                {
+                    <div style="min-width: 0;">
+                        <div class="card h-100" title="@L["people.clarity", new { percent = Math.Round(f.Quality * 100) }]">
+                            <a href="/Playback?cameraId=@f.CameraId&atUtc=@Uri.EscapeDataString(f.AtUtc.AddSeconds(-3).ToString("o"))" title="@L["people.playAtThisTime"]">
+                                <img src="/faces/@f.Id/thumbnail" alt="" loading="lazy" class="card-img-top" style="aspect-ratio: 1; object-fit: cover; background: var(--bs-secondary-bg);" />
+                            </a>
+                            <div class="card-body p-1 small">
+                                <div class="d-flex align-items-center gap-1">
+                                    @if (CanEdit)
+                                    {
+                                        <input type="checkbox" class="form-check-input mt-0" name="faceIds" value="@f.Id" aria-label="@L["people.selectFace"]" />
+                                    }
+                                    <span class="text-truncate" title="@f.CameraName">@f.CameraName</span>
+                                </div>
+                                <div class="text-muted text-truncate"><time datetime="@f.AtUtc.ToUtcIso()" data-local="g">@f.AtUtc.ToLocalTime().ToString("g")</time></div>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        </form>
+        @if (Ungrouped.Total > Ungrouped.Items.Count)
+        {
+            <p class="small mt-2"><a href="/People/unassigned">@L["people.seeAllUngrouped", new { count = Ungrouped.Total }]</a></p>
+        }
+    </section>
+}
+
+@code {
+    private const int UngroupedOnPage = 48;
+
+    [CascadingParameter(Name = "AppName")] private string? AppName { get; set; }
+    [CascadingParameter] private Task<AuthenticationState>? AuthenticationStateTask { get; set; }
+    [SupplyParameterFromQuery(Name = "hidden")] private int? HiddenParam { get; set; }
+    [SupplyParameterFromQuery(Name = "status")] private string? Status { get; set; }
+    [SupplyParameterFromQuery(Name = "error")] private string? Error { get; set; }
+    [SupplyParameterFromQuery(Name = "count")] private int? CountParam { get; set; }
+
+    private bool ShowHidden => HiddenParam == 1;
+    /// <summary>Saved faces below the current minimum face clarity (Faces.Edit only).</summary>
+    private int UnclearCount { get; set; }
+    private bool CanEdit { get; set; }
+    private List<PersonSummaryDto> People { get; set; } = [];
+    private List<PersonMergeSuggestion> Suggestions { get; set; } = [];
+    private FacePage Ungrouped { get; set; } = new([], 0);
+    /// <summary>Everyone ungrouped faces can be moved to, hidden people included.</summary>
+    private List<PersonSummaryDto> MoveTargets { get; set; } = [];
+    private string? StatusText { get; set; }
+    private bool StatusIsError { get; set; }
+
+    private static string Url(bool hidden) => hidden ? "/People?hidden=1" : "/People";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = AuthenticationStateTask is not null ? (await AuthenticationStateTask).User : new ClaimsPrincipal(new ClaimsIdentity());
+        CanEdit = (await AuthorizationService.AuthorizeAsync(user, "Faces.Edit")).Succeeded;
+        var playable = await CameraAccess.GetAccessibleCameraIdsAsync(user, LarisVMS.Core.Enums.CameraAccessActions.Playback);
+        People = await FaceService.ListPeopleAsync(ShowHidden, includeUnnamed: true, playable);
+        Ungrouped = await FaceService.GetFacesAsync(new FaceQuery(null, playable, null, null, 0, UngroupedOnPage, UnassignedOnly: true));
+        if (CanEdit)
+        {
+            Suggestions = await FaceService.GetMergeSuggestionsAsync(8);
+            UnclearCount = await FaceService.CountUnclearFacesAsync();
+            if (Ungrouped.Items.Count > 0)
+                MoveTargets = ShowHidden ? People : await FaceService.ListPeopleAsync(includeHidden: true, includeUnnamed: true, playable);
+        }
+        (StatusText, StatusIsError) = PeopleStatus.Describe(Status, Error, CountParam ?? 0);
+    }
+}

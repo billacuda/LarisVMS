@@ -37,6 +37,12 @@ fi
 [ -d /run/systemd/system ] || exit 0
 systemctl daemon-reload
 
+if [ "$KIND" = node ] && command -v udevadm >/dev/null 2>&1; then
+    # This package's Coral USB rule (99-larisvms-coral.rules): applied to a stick that's already plugged in.
+    udevadm control --reload-rules >/dev/null 2>&1 || true
+    udevadm trigger --subsystem-match=usb >/dev/null 2>&1 || true
+fi
+
 if [ "$KIND" != web ]; then
     # The root helper that installs the updates this service stages (LarisVMS.NodeUpdater --linux-apply).
     systemctl enable --now "$UNIT-update.path" >/dev/null 2>&1 || true

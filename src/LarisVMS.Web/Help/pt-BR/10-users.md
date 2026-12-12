@@ -50,6 +50,8 @@ Uma função é um conjunto nomeado de permissões, gerenciado em **Configuraç�
 
 **Iniciar e parar a gravação manual** controla o botão de gravação nos blocos ao vivo. Ela também exige o acesso **Gravação** às câmeras abaixo.
 
+**See recognized people** (Faces.View) mostra a página Pessoas, os nomes nas capturas e no vídeo ao vivo, as pessoas na página Atividade e os alertas de rosto. **Name, merge, split, and delete people** (Faces.Edit) permite alterá-las. System Admin e Security Manager têm as duas, e Investigator/Auditor tem a primeira. Os rostos continuam seguindo o acesso às câmeras: cada um só vê os rostos das câmeras que pode reproduzir. Veja [rostos](/Help/ai-detection#faces).
+
 ## Acesso às câmeras
 
 **Configurações → Acesso às câmeras** decide quais câmeras cada função pode usar: todas as câmeras, um grupo ou câmeras individuais, separadamente para Ver, Reprodução, Exportação, PTZ, Falar (áudio bidirecional), Configurar e Gravar (gravação manual). Uma função **sem concessões não tem câmeras**; o Super Admin sempre tem todas as câmeras. A exportação nunca vai além da reprodução. Atualizar de uma versão em que funções sem concessões podiam usar todas as câmeras adiciona uma concessão "todas as câmeras" para manter o acesso de cada função e usuário igual.

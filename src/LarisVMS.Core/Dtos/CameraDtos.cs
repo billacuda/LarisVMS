@@ -6,8 +6,15 @@ namespace LarisVMS.Core.Dtos;
 public record DiscoveredCameraDto(string EndpointReference, IReadOnlyList<string> XAddrs,
     string? HardwareHint, string? NameHint, string RemoteAddress);
 
+/// <summary>MainStreamUri set: a camera added by its RTSP URL, without ONVIF (DeviceServiceUri is
+/// ignored). SubStreamUri is optional and must be on the Main stream's host.</summary>
 public record AddCameraRequest(
-    string Name, string DeviceServiceUri, string? Username, string? Password, Guid? GroupId);
+    string Name, string DeviceServiceUri, string? Username, string? Password, Guid? GroupId,
+    string? MainStreamUri = null, string? SubStreamUri = null);
+
+/// <summary>What an RTSP DESCRIBE of one stream found (IRtspProbe). Codec names are ffmpeg's
+/// ("h264", "hevc", "aac", "pcm_alaw"), the same ones CameraStream.Codec/AudioCodec hold.</summary>
+public record RtspProbeResult(bool Ok, string? Error, string? VideoCodec = null, string? AudioCodec = null);
 
 /// <summary>VideoSourceTokens: every distinct physical sensor the probed device exposes (see
 /// OnvifMediaProfile.VideoSourceToken). Empty or one entry is the ordinary single-lens camera; more

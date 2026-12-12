@@ -104,9 +104,19 @@ else
                     <option value="Amd" selected="@(n.AiAccelerator == AiAccelerator.Amd)">@L["admin.nodeEdit.directml"]</option>
                     <option value="OpenVino" selected="@(n.AiAccelerator == AiAccelerator.OpenVino)">@L["admin.nodeEdit.openvino"]</option>
                     <option value="Cpu" selected="@(n.AiAccelerator == AiAccelerator.Cpu)">@L["admin.nodeEdit.cpu"]</option>
+                    <optgroup label="@L["admin.nodeEdit.accel.modules"]">
+                        <option value="IntelNpu" selected="@(n.AiAccelerator == AiAccelerator.IntelNpu)">@L["admin.nodeEdit.accel.intelNpu"]</option>
+                        <option value="EdgeTpu" selected="@(n.AiAccelerator == AiAccelerator.EdgeTpu)">@L["admin.nodeEdit.accel.edgeTpu"]</option>
+                        <option value="Hailo" selected="@(n.AiAccelerator == AiAccelerator.Hailo)">@L["admin.nodeEdit.accel.hailo"]</option>
+                        <option value="Rknn" selected="@(n.AiAccelerator == AiAccelerator.Rknn)">@L["admin.nodeEdit.accel.rknn"]</option>
+                    </optgroup>
                     <option value="MIGraphX" selected="@(n.AiAccelerator == AiAccelerator.MIGraphX)">@L["admin.nodeEdit.migraphxAmdNotImplemented"]</option>
                 </select>
                 <div class="lv-hint text-warning" data-show-when="AiAccelerator=MIGraphX">@L["admin.nodeEdit.migraphxIsntImplementedYetNo"]</div>
+                <div class="lv-hint" data-show-when="AiAccelerator=IntelNpu">@L["admin.nodeEdit.accel.intelNpuHint"] <a href="/Help/ai-detection#ai-accelerator-modules">@L["common.learnMore"]</a></div>
+                <div class="lv-hint" data-show-when="AiAccelerator=EdgeTpu">@L["admin.nodeEdit.accel.edgeTpuHint"] <a href="/Help/ai-detection#ai-accelerator-modules">@L["common.learnMore"]</a></div>
+                <div class="lv-hint" data-show-when="AiAccelerator=Hailo">@L["admin.nodeEdit.accel.hailoHint"] <a href="/Help/ai-detection#ai-accelerator-modules">@L["common.learnMore"]</a></div>
+                <div class="lv-hint text-warning" data-show-when="AiAccelerator=Rknn">@L["admin.nodeEdit.accel.rknnHint"] <a href="/Help/ai-detection#ai-accelerator-modules">@L["common.learnMore"]</a></div>
             </SettingField>
             <SettingField Label="@L["admin.nodeEdit.modelFamily"]" For="family" HelpLink="/Help/ai-detection#model-families">
                 <select id="family" name="ModelFamilyOverride" class="form-select">
@@ -501,13 +511,28 @@ else
                     // fall through to the setting
                 }
             }
-            return node.AiAccelerator is AiAccelerator.OpenVino or AiAccelerator.Intel;
+            return node.AiAccelerator is AiAccelerator.OpenVino or AiAccelerator.Intel or AiAccelerator.IntelNpu;
         }
     }
 
-    private string AcceleratorHint => DetectedAccelerators.Count == 0
-        ? Loc.T("admin.nodeEdit.acceleratorAuto")
-        : Loc.T("admin.nodeEdit.acceleratorAutoOf", new { options = string.Join(", ", DetectedAccelerators.Select(AutoChoiceLabel)) });
+    private string AcceleratorHint
+    {
+        get
+        {
+            // AI accelerator modules are listed apart: Auto never picks them (an explicit choice, like Frigate).
+            var modules = DetectedAccelerators.Where(IsModule).ToList();
+            var gpus = DetectedAccelerators.Where(a => !IsModule(a)).ToList();
+            var hint = gpus.Count == 0
+                ? Loc.T("admin.nodeEdit.acceleratorAuto")
+                : Loc.T("admin.nodeEdit.acceleratorAutoOf", new { options = string.Join(", ", gpus.Select(AutoChoiceLabel)) });
+            return modules.Count == 0
+                ? hint
+                : hint + " " + Loc.T("admin.nodeEdit.accel.modulesFound", new { modules = string.Join(", ", modules.Select(AutoChoiceLabel)) });
+        }
+    }
+
+    private static bool IsModule(string detected) =>
+        detected is nameof(AiAccelerator.IntelNpu) or nameof(AiAccelerator.EdgeTpu) or nameof(AiAccelerator.Hailo) or nameof(AiAccelerator.Rknn);
 
     /// <summary>What Auto runs on a detected GPU vendor, labelled the same way as the dropdown
     /// ("OpenVINO (Intel)" rather than just "Intel"), so the hint and the options match.</summary>
@@ -516,6 +541,10 @@ else
         nameof(AiAccelerator.Nvidia) => Loc.T("admin.nodeEdit.cuda"),
         nameof(AiAccelerator.Intel) => Loc.T("admin.nodeEdit.openvino"),
         nameof(AiAccelerator.Amd) => Loc.T("admin.nodeEdit.directml"),
+        nameof(AiAccelerator.IntelNpu) => Loc.T("admin.nodeEdit.accel.intelNpu"),
+        nameof(AiAccelerator.EdgeTpu) => Loc.T("admin.nodeEdit.accel.edgeTpu"),
+        nameof(AiAccelerator.Hailo) => Loc.T("admin.nodeEdit.accel.hailo"),
+        nameof(AiAccelerator.Rknn) => Loc.T("admin.nodeEdit.accel.rknn"),
         _ => detectedVendor,
     };
 

@@ -74,8 +74,9 @@ public sealed class VisionServiceOptions
     /// a per-node A/B, not a default to change on reasoning.</summary>
     public int? TensorRtBuilderOptimizationLevel { get; set; }
 
-    /// <summary>OpenVINO target device, e.g. "GPU" for an Intel iGPU or "CPU". Ignored unless the
-    /// OpenVINO backend is selected.</summary>
+    /// <summary>OpenVINO target device, e.g. "GPU" for an Intel iGPU, "NPU" for an Intel NPU (set by
+    /// the node for AiAccelerator.IntelNpu through <c>Vision__OpenVinoDeviceType</c>) or "CPU". Ignored
+    /// unless the OpenVINO backend is selected.</summary>
     public string OpenVinoDeviceType { get; set; } = "GPU";
 
     /// <summary>Optional — defaults to the data folder's openvino-cache. See
@@ -97,4 +98,11 @@ public sealed class VisionServiceOptions
     /// "cuda", "directml", "openvino" or "cpu". The only way to select OpenVINO (there is no
     /// hardware auto-path to it, since DirectML covers Intel GPUs without an extra driver dependency).</summary>
     public string? Backend { get; set; }
+
+    /// <summary>The AI accelerator module that runs object detection instead of ONNX Runtime:
+    /// "edgetpu" (Google Coral), "hailo" (Hailo-8/8L) or "rknn" (Rockchip), passed by
+    /// VisionServiceSupervisor as <c>Vision__DetectorDevice</c>. Null or "ort" keeps ONNX Runtime.
+    /// Faces always stay on ONNX Runtime (<see cref="PreferredAccelerator"/>/<see cref="Backend"/>).
+    /// See <see cref="LarisVMS.Vision.Inference.DetectorDevices.Parse"/>.</summary>
+    public string? DetectorDevice { get; set; }
 }

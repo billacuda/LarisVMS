@@ -31,6 +31,8 @@ public static class NotificationSettings
         (AlertConditionType.MotionDetected, Loc.T("server.notificationTypes.motion")),
         (AlertConditionType.ObjectDetected, Loc.T("server.notificationTypes.object")),
         (AlertConditionType.SpeedOver, Loc.T("server.notificationTypes.speed")),
+        (AlertConditionType.FaceRecognized, Loc.T("server.notificationTypes.faceRecognized")),
+        (AlertConditionType.FaceUnknown, Loc.T("server.notificationTypes.faceUnknown")),
         (AlertConditionType.CameraNotReporting, Loc.T("server.notificationTypes.cameraNotReporting")),
         (AlertConditionType.NodeOffline, Loc.T("server.notificationTypes.nodeOffline")),
         (AlertConditionType.NodeStorageLow, Loc.T("server.notificationTypes.nodeStorageLow")),

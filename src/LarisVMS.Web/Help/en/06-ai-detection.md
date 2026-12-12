@@ -33,6 +33,34 @@ NVIDIA requirements for the CUDA backend (ONNX Runtime 1.24, built with CUDA 12.
 
 The **Nodes** page warns when a node's NVIDIA driver is too old for CUDA. On Linux, install CUDA and cuDNN from NVIDIA's apt or dnf repository (`cuda-libraries-12-8` and `libcudnn9-cuda-12`); the node finds them through the system library path or `/usr/local/cuda/lib64`. GPU acceleration on Linux hasn't been tested on real hardware yet.
 
+## AI accelerator modules
+
+A node without a big GPU can run object detection on a dedicated AI chip instead. **Auto never picks one**: choose it under the node's **Accelerator** setting. The node's edit page lists the modules it found.
+
+| Module | Platforms | Built-in model | Your own models | Install on the node |
+|---|---|---|---|---|
+| **Intel NPU** (Core Ultra) | Windows, Linux | YOLOX, as on a GPU | `.onnx` with a fixed input size | The Intel NPU driver (Linux: `intel-npu-driver`, kernel 6.3 or newer) |
+| **Google Coral Edge TPU** (USB, PCIe, M.2) | Linux | SSDLite MobileDet (COCO, 320 px) | `*_edgetpu.tflite` | `libedgetpu1-std`; for PCIe/M.2 also `gasket-dkms` |
+| **Hailo-8 / Hailo-8L** | Linux | none | `.hef` compiled for your chip | HailoRT 4.20 and `hailort-pcie-driver` (from Hailo's developer zone) |
+| **Rockchip NPU** (experimental) | ARM64 boards | none | `.rknn` | `librknnrt`; needs an ARM64 node build, which doesn't exist yet |
+
+- **What runs where.** On a Coral, Hailo, or Rockchip NPU, only object detection runs on the module. Faces run on the GPU the node would otherwise use, or the CPU. On the Intel NPU both run on the NPU.
+- **Built-in model.** Only the Coral has one. It downloads from the server the first time, like YOLOX, from Google's Coral test data.
+- **A model for the Hailo.** Download a HEF from the [Hailo Model Zoo](https://github.com/hailo-ai/hailo_model_zoo), compiled for your chip (Hailo-8 and 8L each need their own) and your HailoRT version. Put it in the models folder with a same-named `.json` sidecar. When it's the only one there, it's used without picking it. For YOLOv6n, `yolov6n.json` is `{ "decoder": "HailoNms", "inputSize": 640, "labels": "coco80" }`. Check the model's license: many Model Zoo models are under the GPL.
+- **Whole frames only.** These chips take one fixed-size picture per call, so **Slice** fitting doesn't apply: they letterbox the whole frame.
+- **Sharing.** One module serves all of the node's cameras, one frame at a time. A Coral does roughly 100 frames a second in total. When cameras ask for more than that, frames are dropped rather than delayed, and the node's log says so. Lower **Detection FPS** or move cameras to another node. The **Nodes** page shows the module next to the node, with how long frames wait for it.
+- **Your own models.** Put the file in the models folder with a same-named `.json` sidecar, then choose **Custom model** and pick it:
+
+```json
+{ "decoder": "TfLiteSsd", "inputSize": 320, "labels": "coco90" }
+```
+
+`decoder` is `TfLiteSsd` (TFLite detection postprocess: SSD, EfficientDet-Lite), `Yolo` (YOLOv8/11 exports), `HailoNms` (a HEF with NMS on the chip) or `RknnYolo` (rknn_model_zoo YOLOv8). `labels` is `"coco80"`, `"coco90"` (TensorFlow's 90-slot COCO map), an array, or a `labelsFile` in the models folder. `channelOrder` is `"RGB"` (the default) or `"BGR"`.
+
+**In Docker**, pass the device through (the lines are in `compose.node.yml`): `/dev/apex_0` for a Coral PCIe, the whole `/dev/bus/usb` for a Coral USB (it re-appears under a new address once its firmware loads), `/dev/hailo0` plus the host's HailoRT library for a Hailo, or `/dev/accel` for an Intel NPU. The node image already has the Coral runtime. On Linux packages, the node's user is added to the groups these devices use, and a rule for the Coral USB is installed.
+
+Coral and Hailo support hasn't been tested on real hardware yet.
+
 ## Slow backend
 
 If an NVIDIA node can't use CUDA, AI detection falls back to DirectML (the CPU on Linux), which runs several times slower. Fewer frames get analysed, the GPU runs hot, and fast objects such as passing cars can go undetected. The **Nodes** page then shows **⚠️ AI on DirectML** next to the node, with the reason, and Super Admins get a notification.
@@ -151,6 +179,41 @@ A camera's **Edit** page can choose its own list instead of the global one: pick
 ## Jitter
 
 The **jitter threshold** is the smallest movement in pixels that ever counts, whatever the object's size. In Legacy mode, **Stationary-object jitter rejection** smooths out a distant parked vehicle's wobble; it can also hold a genuinely slow-moving object as idle, so it's off by default. It doesn't apply to Standard, which handles wobble itself.
+
+## Faces
+
+Face detection looks for the face of each tracked person and recognizes the people you've named. It's off by default: turn it on under **Settings → AI detection → Faces**, or for one camera with **Face detection** on its **Edit** page. It only runs on cameras with AI detection on, because it looks for faces on the people that detection tracks.
+
+- **One face per pass.** While a person is tracked, their face is looked at a few times a second and only the best look is kept: the largest, sharpest, most front-on one. Someone who walks behind a tree and comes back out on the same path is still one person, with one face, not a pile of near-identical ones.
+- **Snapshots show the face.** Once a clear face is seen, the person's snapshot is taken from that frame, at full resolution, and a later shot of their back no longer replaces it. Only a better look does: a recognized face beats an unknown one, then the sharper, more front-on face wins.
+- **Full resolution.** The detection frames are only about 640 pixels across, too small for a face more than a few meters away, so a camera with faces on also takes full-resolution frames from the same stream a few times a second, just for faces. They're split off the same decode as detection, so the stream is still decoded only once. Faces need pixels: the **Main** stream, or a sub stream of at least 720p (**Detection stream** on the camera's **Edit** page), works best.
+- **Only clear faces are kept.** A face too small, blurry, or side-on to recognize anyone by is ignored: it isn't saved, recognized, or used for a snapshot. Two settings under **Settings → AI detection → Faces**, for all cameras, set the bar. **Smallest face to keep** is 40 to 120 pixels tall (40 by default). **Minimum face clarity** (35% by default) weighs sharpness, how front-on the face is, its size, and how sure the detector was. Hover over a face on the **People** pages to see its clarity. If unclear faces still show up, raise it; if clear ones are missed, lower it. Faces need landmarks laid out like a face (eyes above the nose, the nose above the mouth), so the back or top of a head isn't taken for one, and a **Face detection confidence** of 75% by default. **Remove unclear faces** on the **People** page deletes saved faces below the current detection confidence, even ones you placed by hand, and faces below the current clarity, except ones you placed by hand and chosen pictures.
+- **Grouping.** Faces that look alike are grouped into people automatically, the way photo apps do it. A group starts once three alike faces are found (**Faces to start a group**), and **Grouping distance** sets how alike they have to be.
+- **Naming.** The **People** page shows every group. Give one a name, and that person is recognized on every camera from then on: live, in snapshots, on the Activity page, and in alerts. **Add a person from a photo** names someone before they ever walk past a camera. To change a person's picture, open **Change picture from a snapshot** on their page and pick one of the snapshots they were recognized in, or use **Use as picture** under any of their faces.
+- **Fixing mistakes.** If one person shows up as several groups (say, one by day and one at night under infrared), merge them: every look of theirs then counts as that one person. Each person keeps up to 20 reference faces, chosen to cover their different looks (merged people keep up to 40), so any of those looks is recognized. On a person's page, tick faces to move them to someone else, or mark them **Not this person**: they go back to the unassigned faces, where you can move them to the right person, and grouping won't put them on anyone again. A person's reference faces leave out copies of the same look and faces unlike any of their others, so one wrongly placed face doesn't make strangers match them. **Possibly the same person** suggests groups to merge.
+- **Names on snapshots and live video.** Turn on **Names on snapshots** to show who was recognized on each snapshot, and filter snapshots by person. In live view, **Names** (next to Moving, Idle, and Color) labels recognized people over their faces.
+- **Activity.** On the **Activity** page, tick people under **People** to see only when and where they were seen. On **Scene**, **Show their paths** draws the paths they walked over the heatmap, while that footage is kept.
+- **Who can see it.** The **Faces.View** permission shows people, names, badges, and their activity. **Faces.Edit** names, merges, moves, and deletes them. Names are removed on the server for anyone without Faces.View, not just hidden. Naming, merging, and deleting are written to the audit log.
+- **How long faces are kept.** Faces go with their footage. **Keep unknown faces** keeps the faces of people nobody has named for that many days instead (0 keeps them as long as the footage). A named person's reference faces stay until you delete the person. Face thumbnails are stored in the server's database.
+- **Privacy masks.** A face inside a privacy area is never kept.
+
+Face recognition is biometric data. In many places (the GDPR in the EU and UK, Illinois' BIPA, and others) recording it needs a lawful basis, notice, or consent. Check what applies to you before turning it on, and keep **Keep unknown faces** short.
+
+## Face models
+
+Two models are built in and download from the server the first time a recorder needs them (the server needs outbound access to Hugging Face once, or copy the files into its `detection-models` folder):
+
+- **yunet** finds faces: OpenCV's YuNet (MIT license), about 230 KB, fast enough on a CPU.
+- **auraface** recognizes them: fal's AuraFace v1 (Apache 2.0), an ArcFace-style model with 512-value embeddings, about 260 MB.
+
+To use your own, such as InsightFace's buffalo_l where its license allows, put the `.onnx` files in `models/faces` on each recorder, each next to a same-named `.json` file, and type the model's name (the file name without `.onnx`) under **Face models**:
+
+```json
+{ "task": "face-detection", "decoder": "scrfd", "inputSize": 640 }
+{ "task": "face-embedding", "embeddingModel": "buffalo_l-w600k_r50" }
+```
+
+Faces recognized by one model can't be compared with another's. After you change the recognizer, people are recognized again as new faces arrive, and their reference faces are rebuilt from the new ones.
 
 ## External backend
 

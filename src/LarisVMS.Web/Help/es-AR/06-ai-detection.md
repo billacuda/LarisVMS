@@ -152,6 +152,39 @@ La página **Editar** de una cámara puede elegir su propia lista en lugar de la
 
 El **umbral de jitter** es el movimiento más pequeño en píxeles que alguna vez cuenta, sea cual sea el tamaño del objeto. En el modo Legado, **Rechazo de jitter de objetos estacionarios** suaviza el tambaleo de un vehículo estacionado lejano; también puede retener como inactivo un objeto que se mueve de verdad lento, así que está desactivado por defecto. No aplica a Estándar, que maneja el tambaleo solo.
 
+## Rostros
+
+La detección de rostros busca el rostro de cada persona seguida y reconoce a las personas que nombraste. Viene apagada: activala en **Configuración → Detección de IA → Rostros**, o para una cámara con **Detección de rostros** en su página **Editar**. Solo funciona en cámaras con la detección de IA activa, porque busca rostros en las personas que esa detección sigue.
+
+- **Un rostro por pasada.** Mientras se sigue a una persona, su rostro se mira algunas veces por segundo y solo se guarda la mejor vista: la más grande, la más nítida y la más de frente. Alguien que pasa detrás de un árbol y sale por el mismo recorrido sigue siendo una persona, con un rostro, y no una pila de rostros casi iguales.
+- **Resolución completa.** Las imágenes de detección miden solo unos 640 píxeles de ancho, muy poco para un rostro a más de unos metros. Por eso una cámara con rostros activos también lee su stream en resolución completa (hasta 1920 píxeles) algunas veces por segundo, solo para los rostros. Los rostros necesitan píxeles: el stream **Principal**, o un substream de al menos 720p (**Stream de detección** en la página **Editar** de la cámara), funciona mejor. **Rostro más chico a reconocer** (40 píxeles por defecto) saltea los rostros demasiado chicos para distinguirlos; igual cuentan como rostro.
+- **Agrupamiento.** Los rostros parecidos se agrupan solos en personas, como hacen las apps de fotos. Un grupo empieza cuando se encuentran tres rostros parecidos (**Rostros para crear un grupo**), y **Distancia de agrupamiento** define qué tan parecidos tienen que ser.
+- **Ponerles nombre.** La página **Personas** muestra cada grupo. Ponele un nombre y esa persona se reconoce desde entonces en todas las cámaras: en vivo, en las capturas, en la página Actividad y en las alertas. **Agregar una persona desde una foto** le pone nombre a alguien antes de que pase por una cámara.
+- **Corregir errores.** Si una persona aparece en varios grupos (por ejemplo, uno de día y otro de noche con infrarrojo), combinalos: cada aspecto suyo pasa a contar como esa única persona. Cada persona guarda hasta 20 rostros de referencia, elegidos para cubrir sus distintos aspectos (hasta 40 si se combinó), así se reconoce cualquiera de ellos. En la página de una persona, marcá rostros para pasarlos a otra, o marcalos como **No es esta persona**, y el agrupamiento no los vuelve a poner ahí. **Quizás la misma persona** sugiere grupos para combinar.
+- **Nombres en las capturas y el video en vivo.** Activá **Nombres en las capturas** para mostrar a quién se reconoció en cada captura y filtrar capturas por persona. En vivo, **Nombres** (al lado de En movimiento, Inactivo y Color) muestra el nombre de las personas reconocidas sobre su rostro.
+- **Actividad.** En la página **Actividad**, marcá personas en **Personas** para ver solo cuándo y dónde se las vio. En **Escena**, **Mostrar sus recorridos** dibuja los recorridos sobre el mapa de calor, mientras se conserve esa grabación.
+- **Quién puede verlo.** El permiso **Faces.View** muestra personas, nombres, insignias y su actividad. **Faces.Edit** les pone nombre, las combina, las mueve y las elimina. A quien no tiene Faces.View, el servidor le saca los nombres en lugar de solo ocultarlos. Poner nombres, combinar y eliminar queda registrado en el registro de auditoría.
+- **Cuánto tiempo se guardan los rostros.** Los rostros se van con su grabación. **Conservar rostros desconocidos** guarda en cambio los rostros de personas que nadie nombró durante esa cantidad de días (0 los conserva mientras se conserve la grabación). Los rostros de referencia de una persona con nombre quedan hasta que la elimines. Las miniaturas de los rostros se guardan en la base de datos del servidor.
+- **Máscaras de privacidad.** Un rostro dentro de un área de privacidad nunca se guarda.
+
+El reconocimiento facial genera datos biométricos. En muchos lugares (la Ley 25.326 en Argentina, el RGPD en la UE y el Reino Unido, la BIPA de Illinois y otros), grabarlos requiere una base legal, aviso o consentimiento. Revisá qué se aplica en tu caso antes de activarlo, y mantené corto **Conservar rostros desconocidos**.
+
+## Modelos de rostro
+
+Hay dos modelos incluidos que se descargan del servidor la primera vez que un grabador los necesita (el servidor necesita acceso saliente a Hugging Face una vez, o copiá los archivos en su carpeta `detection-models`):
+
+- **yunet** encuentra rostros: YuNet de OpenCV (licencia MIT), unos 230 KB, bastante rápido en una CPU.
+- **auraface** los reconoce: AuraFace v1 de fal (Apache 2.0), un modelo tipo ArcFace con embeddings de 512 valores, unos 260 MB.
+
+Para usar el tuyo, como buffalo_l de InsightFace donde su licencia lo permita, poné los archivos `.onnx` en `models/faces` en cada grabador, cada uno al lado de un archivo `.json` con el mismo nombre, y escribí el nombre del modelo (el nombre del archivo sin `.onnx`) en **Modelos de rostro**:
+
+```json
+{ "task": "face-detection", "decoder": "scrfd", "inputSize": 640 }
+{ "task": "face-embedding", "embeddingModel": "buffalo_l-w600k_r50" }
+```
+
+Los rostros reconocidos por un modelo no se pueden comparar con los de otro. Después de cambiar el modelo de reconocimiento, las personas se vuelven a reconocer a medida que llegan rostros nuevos, y sus rostros de referencia se rearman a partir de ellos.
+
 ## Backend externo
 
 **Servicio HTTP externo** no corre ningún modelo en el nodo. Cada cuadro se envía a un servidor de inferencia que vos corrés, que devuelve cajas como JSON. Usalo para modelos que LarisVMS no incluye, o para nodos sin GPU. El seguimiento, las capturas, la línea de tiempo y la superposición en vivo funcionan igual.

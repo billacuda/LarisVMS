@@ -21,18 +21,33 @@ namespace LarisVMS.Media;
 /// showinfo line has been parsed. <see cref="TakeAsync"/> waits briefly for it. Until the first
 /// showinfo line has been seen (an ffmpeg that does not print one), it returns null immediately so
 /// a missing stamp never delays frames.
+///
+/// An ffmpeg with two outputs (VisionSession's detection frames plus full-resolution face frames)
+/// has one showinfo per output, each named in the filter graph (<c>showinfo@det</c>,
+/// <c>showinfo@face</c>), and ffmpeg prefixes their lines with that name. One instance of this class
+/// per output, constructed with the name, takes only its own lines, so the two "n:" counters never
+/// mix. Without a name it takes the unnamed <c>Parsed_showinfo_N</c> lines a single-output ffmpeg
+/// prints.
 /// </summary>
-public sealed partial class FrameArrivalStamps
+public sealed partial class FrameArrivalStamps(string? instance = null)
 {
     // "[Parsed_showinfo_5 @ 0000...] config in time_base: 1/90000, frame_rate: 25/1"
-    [GeneratedRegex(@"Parsed_showinfo.*config in time_base:\s*(\d+)/(\d+)")]
+    [GeneratedRegex(@"config in time_base:\s*(\d+)/(\d+)")]
     private static partial Regex TimeBaseLine { get; }
 
     // "[Parsed_showinfo_5 @ 0000...] n:   0 pts:153041234567890 pts_time:1.70046e+09 ..."
     // pts (an integer in time_base units) rather than pts_time: pts_time is printed with only ~6
     // significant digits, nowhere near enough for an epoch-seconds value.
-    [GeneratedRegex(@"Parsed_showinfo.*\bn:\s*(\d+)\s+pts:\s*(-?\d+)")]
+    [GeneratedRegex(@"\bn:\s*(\d+)\s+pts:\s*(-?\d+)")]
     private static partial Regex FrameLine { get; }
+
+    // "[showinfo@face @ 0000...] n: ..." for a named instance.
+    private readonly string _marker = instance is null ? "Parsed_showinfo" : $"[showinfo@{instance} @";
+
+    /// <summary>Whether this is a showinfo line at all, named or not: lines a caller keeps out of
+    /// its log even when they belong to another output's instance.</summary>
+    public static bool IsShowinfoLine(string line) =>
+        line.Contains("Parsed_showinfo", StringComparison.Ordinal) || line.Contains("[showinfo@", StringComparison.Ordinal);
 
     private readonly Channel<(long N, DateTime ArrivalUtc)> _channel =
         Channel.CreateUnbounded<(long N, DateTime ArrivalUtc)>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
@@ -42,11 +57,11 @@ public sealed partial class FrameArrivalStamps
     private long _timeBaseDen;
     private volatile bool _seen;
 
-    /// <summary>True for any showinfo line (so the caller can keep them out of its log). Frame
-    /// lines are queued for <see cref="TakeAsync"/>.</summary>
+    /// <summary>True for this instance's showinfo lines (so the caller can keep them out of its
+    /// log). Frame lines are queued for <see cref="TakeAsync"/>.</summary>
     public bool TryParseLine(string line)
     {
-        if (!line.Contains("Parsed_showinfo", StringComparison.Ordinal)) return false;
+        if (!line.Contains(_marker, StringComparison.Ordinal)) return false;
 
         if (TimeBaseLine.Match(line) is { Success: true } tb)
         {

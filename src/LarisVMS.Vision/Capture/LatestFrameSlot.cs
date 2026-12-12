@@ -73,6 +73,7 @@ public sealed class LatestFrameSlot : IDisposable
             _front = new byte[frameBytes];
             FrameBytes = frameBytes;
             _hasFrame = false;
+            _frontCapturedUtc = default; // TryRead: nothing valid at the new size yet
         }
     }
 
@@ -172,6 +173,21 @@ public sealed class LatestFrameSlot : IDisposable
                 Interlocked.Increment(ref _consumed);
                 return new CapturedFrame(destination, _frontCapturedUtc);
             }
+        }
+    }
+
+    /// <summary>Reads the newest frame in place without taking it (the face worker reads regions of a
+    /// full-resolution side capture this way; nothing else consumes that slot). <paramref name="read"/>
+    /// runs under the slot's lock, so it must be quick: copy what it needs and return. Returns the
+    /// frame's capture instant, or null when no frame has arrived yet.</summary>
+    public DateTime? TryRead(Action<byte[]> read)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        lock (_gate)
+        {
+            if (_disposed || _frontCapturedUtc == default) return null;
+            read(_front);
+            return _frontCapturedUtc;
         }
     }
 

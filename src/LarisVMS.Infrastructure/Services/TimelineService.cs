@@ -692,7 +692,14 @@ public class TimelineService(ApplicationDbContext db, IEventColorService eventCo
         // Object filter (filter tree's Color / Shirt / Pants / Speed sections): one object of the span
         // has to match every section that has a selection. An EXISTS seek on DetectedObjects' (span,
         // track) index per candidate span, only added when something is set.
-        if (objectFilter is { IsEmpty: false })
+        // Person filter: a face in the span recognized as one of these people.
+        if (objectFilter?.PersonIds is { Count: > 0 } personIds)
+        {
+            var people = personIds.ToList();
+            query = query.Where(m => db.Faces.Any(f => f.MotionSpanId == m.Id && f.PersonId != null && people.Contains(f.PersonId.Value)));
+        }
+
+        if (objectFilter is { HasObjectFilter: true })
         {
             var colors = (objectFilter.Colors ?? []).Select(c => c.ToLowerInvariant()).ToList();
             var shirts = (objectFilter.Shirts ?? []).Select(c => c.ToLowerInvariant()).ToList();

@@ -360,7 +360,9 @@ public sealed partial class RecordingSession(RecordingSessionOptions options, IL
                 // abandoned rather than blocked on any further — it isn't leaked, just left to finish
                 // exiting on its own time; the loop moves on to a fresh attempt regardless.
                 var exitAndDrain = Task.WhenAll(process.WaitForExitAsync(CancellationToken.None), stderrTask, stdoutTask);
-                var exitedCleanly = await Task.WhenAny(exitAndDrain, Task.Delay(TimeSpan.FromSeconds(options.KillTimeoutSeconds))) == exitAndDrain;
+                // CancellationToken.None on purpose: a cancelled delay would win WhenAny at once and log
+                // a false "did not exit" warning; the wait is already bounded by KillTimeoutSeconds.
+                var exitedCleanly = await Task.WhenAny(exitAndDrain, Task.Delay(TimeSpan.FromSeconds(options.KillTimeoutSeconds), CancellationToken.None)) == exitAndDrain;
                 if (!exitedCleanly)
                 {
                     logger.LogWarning(
@@ -428,7 +430,7 @@ public sealed partial class RecordingSession(RecordingSessionOptions options, IL
 
         // Session is ending for good (camera reassigned, node stopping, ...) — a viewer still
         // waiting on an init segment that's never coming needs to be released, not left hanging.
-        if (!_initSegmentTcs.Task.IsCompleted) _initSegmentTcs.TrySetCanceled();
+        if (!_initSegmentTcs.Task.IsCompleted) _initSegmentTcs.TrySetCanceled(ct);
 
         State = StreamRecordingState.Idle;
     }

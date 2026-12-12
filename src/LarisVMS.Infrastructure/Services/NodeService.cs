@@ -21,7 +21,7 @@ namespace LarisVMS.Infrastructure.Services;
 /// fallback slot for a future rotation flow (not wired up yet — see Node's doc comment).
 /// </summary>
 public class NodeService(ApplicationDbContext db, ISettingsResolver settings, ILogger<NodeService>? logger = null,
-    IDetectionEventSink? detectionEvents = null) : INodeService
+    IDetectionEventSink? detectionEvents = null, IFaceEventSink? faceEvents = null) : INodeService
 {
     // One gate per node for RecordMotionSpansAsync: its check-then-insert/coalesce is not atomic
     // across concurrent report calls, and the node's own flush loop can land two here at once — a
@@ -460,6 +460,13 @@ public class NodeService(ApplicationDbContext db, ISettingsResolver settings, IL
             var archiveEnabled = await settings.GetAsync("Archive.Enabled", false, cameraId: c.Id, nodeId: nodeId, ct: ct);
             var archiveRetentionDays = await settings.GetAsync<int?>("Archive.RetentionDays", 0, cameraId: c.Id, nodeId: nodeId, ct: ct);
             var talkMethod = await settings.GetAsync("Talk.Method", "Auto", cameraId: c.Id, nodeId: nodeId, ct: ct);
+            // Faces, per camera (off by default): only with AI detection on, since faces are looked
+            // for on tracked people.
+            var faceDetection = await settings.GetAsync(FaceSettings.EnabledKey, false, cameraId: c.Id, nodeId: nodeId, ct: ct);
+            var faceConfidence = Math.Clamp(await settings.GetAsync(FaceSettings.ConfidenceKey, FaceSettings.DefaultConfidence, cameraId: c.Id, nodeId: nodeId, ct: ct), 0.05, 0.99);
+            // The smallest and least clear face kept: global only.
+            var faceMinPx = FaceSettings.ClampMinFacePx(await settings.GetAsync(FaceSettings.MinRecognitionPxKey, FaceSettings.DefaultMinRecognitionPx, ct: ct));
+            var faceMinClarity = FaceSettings.ClampMinClarity(await settings.GetAsync(FaceSettings.MinClarityKey, FaceSettings.DefaultMinClarity, ct: ct));
             cameraDtos.Add(new NodeConfigCameraDto(
                 c.Id, c.Name, c.Username, c.Password,
                 c.Streams.Where(s => s.IsEnabled).Select(s => new NodeConfigStreamDto(
@@ -489,7 +496,9 @@ public class NodeService(ApplicationDbContext db, ISettingsResolver settings, IL
                 MovementMode: movementMode, MovementSensitivity: movementSensitivity,
                 IgnoredObjects: ignoredObjects,
                 TalkMethod: talkMethod,
-                DeviceBaseUri: ResolveDeviceBaseUri(c)));
+                DeviceBaseUri: ResolveDeviceBaseUri(c),
+                FaceDetection: faceDetection && c.AiDetectionEnabled && !disableAiDetection,
+                FaceConfidence: faceConfidence, FaceMinRecognitionPx: faceMinPx, FaceMinClarity: faceMinClarity));
         }
 
         // Cameras this node has leftover Segments for but doesn't currently record — reassigned to a
@@ -582,6 +591,10 @@ public class NodeService(ApplicationDbContext db, ISettingsResolver settings, IL
             CameraCertificatePinning = await settings.GetAsync(LarisVMS.Core.Security.CameraPinningSettings.EnabledKey, false, ct: ct),
             CameraCertificatePins = await db.CameraCertificatePins.AsNoTracking().ToDictionaryAsync(p => p.Host, p => p.Thumbprint, ct),
             EncryptServerConnection = nodeRoots?.EncryptServerConnection == true,
+            FaceDetectorModel = await settings.GetAsync(FaceSettings.DetectorModelKey, FaceSettings.DefaultDetectorModel, ct: ct),
+            FaceEmbedderModel = await settings.GetAsync(FaceSettings.EmbedderModelKey, FaceSettings.DefaultEmbedderModel, ct: ct),
+            FaceMatchThreshold = Math.Clamp(await settings.GetAsync(FaceSettings.MatchThresholdKey, FaceSettings.DefaultMatchThreshold, ct: ct), 0.2, 0.9),
+            FaceGalleryVersion = await settings.GetRawAsync(FaceSettings.GalleryVersionKey, ct: ct),
         };
     }
 
@@ -902,6 +915,9 @@ public class NodeService(ApplicationDbContext db, ISettingsResolver settings, IL
                     .SetProperty(s => s.BitrateKbps, s => item.BitrateKbps ?? s.BitrateKbps)
                     .SetProperty(s => s.ReconnectCount, s => item.ReconnectCount ?? s.ReconnectCount)
                     .SetProperty(s => s.AudioCodec, s => item.AudioCodec ?? s.AudioCodec)
+                    // A camera added by RTSP URL has no ONVIF probe to say it has audio: what ffmpeg
+                    // finds on the stream is what says so. ONVIF cameras keep their probe's answer.
+                    .SetProperty(s => s.HasAudio, s => item.AudioCodec != null && s.Camera.DeviceServiceUri == "" ? true : s.HasAudio)
                     .SetProperty(s => s.AudioSampleRateHz, s => item.AudioSampleRateHz ?? s.AudioSampleRateHz)
                     .SetProperty(s => s.IsEngineBuilding, s => item.IsEngineBuilding ?? s.IsEngineBuilding)
                     .SetProperty(s => s.EngineBuildFailed, s => item.EngineBuildFailed ?? s.EngineBuildFailed)
@@ -1062,6 +1078,8 @@ public class NodeService(ApplicationDbContext db, ISettingsResolver settings, IL
         // the same way, for motion alerts.
         var motionTouched = new HashSet<MotionSpan>();
         var objectsLoaded = new HashSet<MotionSpan>();
+        // Faces reported with objects, saved once their DetectedObject rows have ids (after the spans).
+        var faceReports = new List<(MotionSpan Span, VisionDetectedObjectItem Item)>();
 
         async Task FoldObjectsAsync(MotionSpan span, MotionSpanReportItem item)
         {
@@ -1070,7 +1088,11 @@ public class NodeService(ApplicationDbContext db, ISettingsResolver settings, IL
             if (item.Objects is not { Count: > 0 } objects) return;
             if (db.Entry(span).State != EntityState.Added && objectsLoaded.Add(span))
                 await db.Entry(span).Collection(s => s.Objects).LoadAsync(ct);
-            foreach (var o in objects) MergeObject(span, o);
+            foreach (var o in objects)
+            {
+                MergeObject(span, o);
+                if (o.Face is not null) faceReports.Add((span, o));
+            }
         }
 
         // Folds one report item's forward progress onto a span already on record — a tracked DB
@@ -1261,6 +1283,8 @@ public class NodeService(ApplicationDbContext db, ISettingsResolver settings, IL
             if (winner is not null) MergeSpanForward(winner, rejected);
         }, ct);
 
+        if (faceReports.Count > 0) await RecordFacesAsync(faceReports, ct);
+
         if (detectionEvents is not null)
         {
             foreach (var (span, categoryName) in touched)
@@ -1417,6 +1441,113 @@ public class NodeService(ApplicationDbContext db, ISettingsResolver settings, IL
     }
 
     private const int MaxPathPoints = 200;
+
+    // Bounds on what a node may store per face: an embedding of at most 2048 values (512 is normal)
+    // and a thumbnail of at most 64 KB (about 8 KB is normal).
+    private const int MaxEmbeddingValues = 2048;
+    private const int MaxFaceThumbnailBytes = 64 * 1024;
+
+    /// <summary>Faces: one row per tracked person (DetectedObject), upserted as the node's best look
+    /// improves. A better look (recognized beats too-small; otherwise higher quality) replaces the
+    /// stored one and is grouped again, unless someone already placed the face by hand. Each saved
+    /// face goes to FaceClusteringService for grouping and face alerts.</summary>
+    private async Task RecordFacesAsync(List<(MotionSpan Span, VisionDetectedObjectItem Item)> reports, CancellationToken ct)
+    {
+        var rows = reports
+            .Where(r => db.Entry(r.Span).State == EntityState.Unchanged)
+            .Select(r => (r.Span, r.Item, Object: r.Span.Objects.FirstOrDefault(o => o.TrackId == r.Item.TrackId)))
+            .Where(r => r.Object is { Id: > 0 })
+            .GroupBy(r => r.Object!.Id)
+            .Select(g => g.Last())
+            .ToList();
+        if (rows.Count == 0) return;
+
+        var objectIds = rows.Select(r => r.Object!.Id).ToList();
+        var existing = await db.Faces.Where(f => f.DetectedObjectId != null && objectIds.Contains(f.DetectedObjectId.Value))
+            .ToDictionaryAsync(f => f.DetectedObjectId!.Value, ct);
+        var unknownDays = await settings.GetAsync(FaceSettings.UnknownRetentionDaysKey, 0, ct: ct);
+        var minClarity = FaceSettings.ClampMinClarity(await settings.GetAsync(FaceSettings.MinClarityKey, FaceSettings.DefaultMinClarity, ct: ct));
+
+        var changed = new List<(Face Face, MotionSpan Span, VisionDetectedObjectItem Item, DetectedObject Object)>();
+        foreach (var (span, item, obj) in rows)
+        {
+            var f = item.Face!;
+            // A node whose Vision Service predates Faces.MinClarity still sends unclear faces.
+            if (!FaceSettings.IsClear(f.Quality, minClarity)) continue;
+            var embedding = f.Embedding is { Length: > 0 and <= MaxEmbeddingValues } e && e.All(float.IsFinite) ? e : null;
+            var thumbnail = f.Thumbnail is { Length: > 0 and <= MaxFaceThumbnailBytes } t ? t : null;
+            var model = embedding is null ? null : Truncate(f.EmbeddingModel, 64);
+
+            if (!existing.TryGetValue(obj!.Id, out var face))
+            {
+                face = new Face
+                {
+                    CameraId = span.CameraId,
+                    MotionSpanId = span.Id,
+                    DetectedObjectId = obj.Id,
+                    KeepUntilUtc = unknownDays > 0 ? f.AtUtc.AddDays(unknownDays) : null,
+                };
+                db.Faces.Add(face);
+                ApplyLook(face, f, embedding, model, thumbnail);
+                existing[obj.Id] = face;
+                changed.Add((face, span, item, obj));
+                continue;
+            }
+
+            var better = (embedding is not null && face.Embedding is null)
+                || ((embedding is null) == (face.Embedding is null) && f.Quality > face.Quality);
+            var identityNews = f.UnknownConfirmed && !face.UnknownConfirmed;
+            if (better)
+            {
+                ApplyLook(face, f, embedding, model, thumbnail ?? face.Thumbnail);
+                if (face.AssignedBy is not (FaceAssignment.Manual or FaceAssignment.Rejected)) face.Clustered = false;
+            }
+            face.Looks = Math.Max(face.Looks, f.Looks);
+            face.UnknownConfirmed |= f.UnknownConfirmed;
+            if (better || identityNews || (f.PersonId is not null && face.PersonId is null)) changed.Add((face, span, item, obj));
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (DatabaseProviderOps.IsConstraintViolation(ex.InnerException))
+        {
+            // Another report for the same object raced this one; it saved the face. Nothing to redo:
+            // the node re-sends the face with its next report.
+            foreach (var entry in db.ChangeTracker.Entries<Face>().Where(x => x.State is EntityState.Added or EntityState.Modified).ToList())
+                entry.State = EntityState.Detached;
+            return;
+        }
+
+        if (faceEvents is null) return;
+        foreach (var (face, span, item, obj) in changed)
+        {
+            faceEvents.Publish(new FaceObservation(face.Id, span.CameraId, span.Id, item.TrackId, face.AtUtc,
+                item.Face!.PersonId, item.Face.MatchScore, face.UnknownConfirmed, face.Embedding is not null,
+                obj.BoxX, obj.BoxY, obj.BoxW, obj.BoxH));
+        }
+
+        static void ApplyLook(Face face, VisionFaceItem f, float[]? embedding, string? model, byte[]? thumbnail)
+        {
+            face.AtUtc = f.AtUtc;
+            face.BoxX = Math.Clamp(f.X, 0, 1);
+            face.BoxY = Math.Clamp(f.Y, 0, 1);
+            face.BoxW = Math.Clamp(f.W, 0, 1);
+            face.BoxH = Math.Clamp(f.H, 0, 1);
+            face.DetectorScore = double.IsFinite(f.DetectorScore) ? f.DetectorScore : 0;
+            face.Quality = double.IsFinite(f.Quality) ? f.Quality : 0;
+            face.Embedding = embedding is null ? null : FaceSettings.ToBytes(embedding);
+            face.EmbeddingModel = model;
+            face.EmbeddingNorm = embedding is not null && f.EmbeddingNorm is { } n && float.IsFinite(n) ? n : null;
+            face.Thumbnail = thumbnail;
+            face.Looks = Math.Max(face.Looks, f.Looks);
+            face.UnknownConfirmed |= f.UnknownConfirmed;
+        }
+    }
+
+    private static string? Truncate(string? value, int max) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Length > max ? value[..max] : value.Trim();
 
     /// <summary>Folds one AI-detection span's forward progress into another — later EndUtc, higher
     /// Score, and a best frame that's at least as confident as the one on record. Same monotonic

@@ -152,6 +152,39 @@ Die Seite **Bearbeiten** einer Kamera kann statt der globalen Liste eine eigene 
 
 Die **Zitterschwelle** ist die kleinste Bewegung in Pixeln, die überhaupt zählt, unabhängig von der Größe des Objekts. Im Modus „Klassisch“ glättet die **Zitterunterdrückung für stehende Objekte** das Wackeln eines weit entfernten geparkten Fahrzeugs; sie kann aber auch ein tatsächlich langsam bewegtes Objekt als ruhend festhalten und ist daher standardmäßig aus. Für „Standard“ gilt sie nicht, da es das Wackeln selbst behandelt.
 
+## Gesichter
+
+Die Gesichtserkennung sucht das Gesicht jeder verfolgten Person und erkennt die Personen, die Sie benannt haben. Sie ist standardmäßig aus: Schalten Sie sie unter **Einstellungen → KI-Erkennung → Gesichter** ein oder für eine Kamera mit **Gesichtserkennung** auf ihrer **Bearbeiten**-Seite. Sie läuft nur bei Kameras mit eingeschalteter KI-Erkennung, weil sie Gesichter an den Personen sucht, die diese Erkennung verfolgt.
+
+- **Ein Gesicht pro Durchgang.** Solange eine Person verfolgt wird, wird ihr Gesicht einige Male pro Sekunde betrachtet, und nur der beste Blick wird behalten: der größte, schärfste und am meisten von vorn. Wer hinter einem Baum verschwindet und auf demselben Weg wieder herauskommt, bleibt eine Person mit einem Gesicht statt eines Haufens fast gleicher Gesichter.
+- **Volle Auflösung.** Die Erkennungsbilder sind nur etwa 640 Pixel breit, zu klein für ein Gesicht in mehr als ein paar Metern Entfernung. Eine Kamera mit eingeschalteten Gesichtern liest ihren Stream deshalb zusätzlich einige Male pro Sekunde in voller Auflösung (bis 1920 Pixel), nur für Gesichter. Gesichter brauchen Pixel: Am besten funktioniert der **Haupt**-Stream oder ein Sub-Stream mit mindestens 720p (**Erkennungs-Stream** auf der **Bearbeiten**-Seite der Kamera). **Kleinstes erkennbares Gesicht** (standardmäßig 40 Pixel) überspringt Gesichter, die zu klein zum Unterscheiden sind; sie zählen trotzdem als Gesicht.
+- **Gruppieren.** Ähnliche Gesichter werden automatisch zu Personen gruppiert, so wie es Foto-Apps tun. Eine Gruppe entsteht, sobald drei ähnliche Gesichter gefunden sind (**Gesichter für eine neue Gruppe**), und **Gruppierungsabstand** legt fest, wie ähnlich sie sein müssen.
+- **Benennen.** Die Seite **Personen** zeigt jede Gruppe. Geben Sie einer einen Namen, und diese Person wird ab dann an jeder Kamera erkannt: live, in Schnappschüssen, auf der Seite „Aktivität“ und in Alarmen. **Person aus einem Foto hinzufügen** benennt jemanden, bevor er jemals an einer Kamera vorbeigeht.
+- **Fehler korrigieren.** Erscheint eine Person als mehrere Gruppen (etwa eine bei Tag und eine nachts unter Infrarot), führen Sie sie zusammen: Jedes ihrer Aussehen zählt dann als diese eine Person. Jede Person behält bis zu 20 Referenzgesichter, so gewählt, dass sie ihre verschiedenen Aussehen abdecken (zusammengeführte Personen bis zu 40), damit jedes davon erkannt wird. Haken Sie auf der Seite einer Person Gesichter an, um sie jemand anderem zuzuordnen, oder markieren Sie sie mit **Nicht diese Person**, dann ordnet die Gruppierung sie nicht wieder zu. **Möglicherweise dieselbe Person** schlägt Gruppen zum Zusammenführen vor.
+- **Namen auf Schnappschüssen und Live-Video.** Schalten Sie **Namen auf Schnappschüssen** ein, um auf jedem Schnappschuss zu zeigen, wer erkannt wurde, und um Schnappschüsse nach Person zu filtern. In der Live-Ansicht beschriftet **Namen** (neben „Bewegt“, „Ruhend“ und „Farbe“) erkannte Personen über ihrem Gesicht.
+- **Aktivität.** Haken Sie auf der Seite **Aktivität** unter **Personen** Personen an, um nur zu sehen, wann und wo sie gesehen wurden. Bei **Szene** zeichnet **Ihre Wege anzeigen** die gegangenen Wege über die Heatmap, solange diese Aufnahmen aufbewahrt werden.
+- **Wer es sehen kann.** Die Berechtigung **Faces.View** zeigt Personen, Namen, Badges und ihre Aktivität. **Faces.Edit** benennt, führt zusammen, verschiebt und löscht sie. Für alle ohne Faces.View entfernt der Server die Namen, statt sie nur auszublenden. Benennen, Zusammenführen und Löschen werden im Audit-Protokoll festgehalten.
+- **Wie lange Gesichter bleiben.** Gesichter gehen mit ihren Aufnahmen. **Unbekannte Gesichter aufbewahren** bewahrt die Gesichter von Personen, die niemand benannt hat, stattdessen so viele Tage auf (0 bewahrt sie so lange wie die Aufnahmen). Die Referenzgesichter einer benannten Person bleiben, bis Sie die Person löschen. Gesichtsbilder werden in der Datenbank des Servers gespeichert.
+- **Privatsphärenmasken.** Ein Gesicht in einem Privatsphärenbereich wird nie behalten.
+
+Gesichtserkennung erzeugt biometrische Daten. Vielerorts (die DSGVO in der EU und im Vereinigten Königreich, Illinois' BIPA und andere) braucht ihre Aufzeichnung eine Rechtsgrundlage, einen Hinweis oder eine Einwilligung. Prüfen Sie, was für Sie gilt, bevor Sie sie einschalten, und halten Sie **Unbekannte Gesichter aufbewahren** kurz.
+
+## Gesichtsmodelle
+
+Zwei Modelle sind eingebaut und werden beim ersten Bedarf eines Rekorders vom Server heruntergeladen (der Server braucht dafür einmal ausgehenden Zugriff auf Hugging Face, oder kopieren Sie die Dateien in seinen Ordner `detection-models`):
+
+- **yunet** findet Gesichter: OpenCVs YuNet (MIT-Lizenz), etwa 230 KB, schnell genug auf einer CPU.
+- **auraface** erkennt sie: fal's AuraFace v1 (Apache 2.0), ein Modell im ArcFace-Stil mit Embeddings aus 512 Werten, etwa 260 MB.
+
+Für ein eigenes Modell, etwa InsightFace buffalo_l, wo dessen Lizenz es erlaubt, legen Sie die `.onnx`-Dateien auf jedem Rekorder in `models/faces` ab, jede neben einer gleichnamigen `.json`-Datei, und geben Sie unter **Gesichtsmodelle** den Namen des Modells ein (den Dateinamen ohne `.onnx`):
+
+```json
+{ "task": "face-detection", "decoder": "scrfd", "inputSize": 640 }
+{ "task": "face-embedding", "embeddingModel": "buffalo_l-w600k_r50" }
+```
+
+Gesichter, die ein Modell erkannt hat, lassen sich nicht mit denen eines anderen vergleichen. Nach einem Wechsel der Gesichtserkennung werden Personen mit neu eintreffenden Gesichtern erneut erkannt, und ihre Referenzgesichter werden aus den neuen aufgebaut.
+
 ## Externes Backend
 
 **Externer HTTP-Dienst** führt kein Modell auf dem Knoten aus. Jedes Bild wird an einen von Ihnen betriebenen Inferenzserver gesendet, der Rahmen als JSON zurückgibt. Verwenden Sie ihn für Modelle, die LarisVMS nicht mitliefert, oder für Knoten ohne GPU. Verfolgung, Schnappschüsse, Zeitleiste und Live-Überlagerung funktionieren genauso.

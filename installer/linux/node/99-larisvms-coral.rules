@@ -1,0 +1,5 @@
+# Google Coral USB Accelerator: let the LarisVMS node (user larisvms, in the plugdev group) open it.
+# It first appears as 1a6e:089a (Global Unichip, no firmware yet) and, once libedgetpu has loaded its
+# firmware, re-appears as 18d1:9302 (Google) — both IDs are the same stick.
+SUBSYSTEMS=="usb", ATTRS{idVendor}=="1a6e", ATTRS{idProduct}=="089a", MODE="0660", GROUP="plugdev"
+SUBSYSTEMS=="usb", ATTRS{idVendor}=="18d1", ATTRS{idProduct}=="9302", MODE="0660", GROUP="plugdev"

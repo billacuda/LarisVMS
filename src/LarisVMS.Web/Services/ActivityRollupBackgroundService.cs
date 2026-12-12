@@ -47,6 +47,15 @@ public class ActivityRollupBackgroundService(IServiceScopeFactory scopeFactory, 
             {
                 logger.LogError(ex, "Scene heatmap rollup failed — will retry next hour.");
             }
+            try
+            {
+                using var scope = scopeFactory.CreateScope();
+                await scope.ServiceProvider.GetRequiredService<PersonActivityRollupService>().RollupAsync(DateTime.UtcNow, stoppingToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "Person activity rollup failed — will retry next hour.");
+            }
 
             var now = DateTime.UtcNow;
             var next = ActivityRollupService.FloorHour(now).AddHours(1) + PastTheHour;

@@ -39,12 +39,50 @@ public sealed class TrackObjectBook
         public Guid? SpeedTrapId;
         public DateTime? SpeedAt;
         public readonly List<(float X, float Y)> Path = [];
+        public FaceState? Face;
 
         public VisionDetectedObjectItem ToItem() => new(TrackId, Label, FirstSeen, LastSeen, BestAt,
             BestAt is null ? null : X, BestAt is null ? null : Y, BestAt is null ? null : W, BestAt is null ? null : H,
             BestAt is null ? null : Confidence, Primary, Upper, Lower, SpeedKph, SpeedTrapId, SpeedAt,
-            Path.Count > 1 ? SceneHeat.FormatPath(Path) : null);
+            Path.Count > 1 ? SceneHeat.FormatPath(Path) : null,
+            Face?.ToItem());
     }
+
+    /// <summary>One look at a tracked person's face. Box normalized 0-1 in the camera's frame.</summary>
+    public sealed record FaceLook(DateTime AtUtc, double X, double Y, double W, double H,
+        double DetectorScore, double Quality, float[]? Embedding, string? EmbeddingModel, byte[]? Thumbnail,
+        float? EmbeddingNorm = null);
+
+    /// <summary>A track's faces: the best look (an embedded look always beats one too small to
+    /// recognize), how many looks were recognized, and the best match any of them had.</summary>
+    private sealed class FaceState
+    {
+        public FaceLook? Best;
+        public int Looks;
+        public Guid? PersonId;
+        public string? PersonName;
+        public double? MatchScore;
+        public bool UnknownConfirmed;
+        public DateTime LastTry = DateTime.MinValue;
+        public FaceLook? Latest;
+
+        public bool Beats(FaceLook look) =>
+            Best is null
+            || (look.Embedding is not null && Best.Embedding is null)
+            || ((look.Embedding is null) == (Best.Embedding is null) && look.Quality > Best.Quality);
+
+        public VisionFaceItem? ToItem() => Best is not { } b ? null : new VisionFaceItem(b.AtUtc, b.X, b.Y, b.W, b.H,
+            b.DetectorScore, b.Quality, b.Embedding, b.EmbeddingModel, b.Thumbnail, PersonId, MatchScore, Looks, UnknownConfirmed,
+            b.EmbeddingNorm);
+    }
+
+    /// <summary>Looks recognized with no match before a face counts as unknown.</summary>
+    public const int UnknownAfterLooks = 3;
+
+    /// <summary>A track whose face matched at least this far above the threshold is looked at only
+    /// occasionally, for a better thumbnail.</summary>
+    private const double ConfidentMatchMargin = 0.1;
+    private static readonly TimeSpan ConfidentLookGap = TimeSpan.FromSeconds(2);
 
     private readonly Dictionary<int, Entry> _live = [];
     private readonly List<Entry> _finished = [];
@@ -142,6 +180,96 @@ public sealed class TrackObjectBook
         e.SpeedAt = measurement.AtUtc;
     }
 
+    /// <summary>Whether to look for this track's face now: it contributes to a span, and it hasn't been
+    /// looked at within <paramref name="minGap"/> (longer once it's confidently recognized). Marks the
+    /// attempt, so callers only queue one look per gap.</summary>
+    public bool TryBeginFaceLook(int trackId, DateTime nowUtc, TimeSpan minGap, double matchThreshold)
+    {
+        lock (_gate)
+        {
+            if (!_live.TryGetValue(trackId, out var e)) return false;
+            var face = e.Face ??= new FaceState();
+            var gap = face.MatchScore is { } s && s >= matchThreshold + ConfidentMatchMargin && face.Looks >= UnknownAfterLooks
+                ? ConfidentLookGap : minGap;
+            if (nowUtc - face.LastTry < gap) return false;
+            face.LastTry = nowUtc;
+            return true;
+        }
+    }
+
+    /// <summary>What a new look is up against: the best look's quality and whether it was recognized,
+    /// and whether recognition is still wanted at all (it stops once the person is confidently
+    /// recognized and enough looks agree).</summary>
+    public (double BestQuality, bool BestHasEmbedding, int Looks, bool WantsEmbedding) FaceNeed(int trackId, double matchThreshold)
+    {
+        lock (_gate)
+        {
+            if (!_live.TryGetValue(trackId, out var e) || e.Face is not { } face) return (0, false, 0, true);
+            var confident = face.MatchScore is { } s && s >= matchThreshold + ConfidentMatchMargin && face.Looks >= UnknownAfterLooks;
+            return (face.Best?.Quality ?? 0, face.Best?.Embedding is not null, face.Looks, !confident);
+        }
+    }
+
+    /// <summary>Whether a look of <paramref name="quality"/> is worth recognizing: the first one; any
+    /// decent one until three agree (so an unknown person is confirmed quickly); after that only a
+    /// clearly better one (10%).</summary>
+    public static bool WorthEmbedding((double BestQuality, bool BestHasEmbedding, int Looks, bool WantsEmbedding) need, double quality) =>
+        need.WantsEmbedding
+        && (!need.BestHasEmbedding
+            || (need.Looks < UnknownAfterLooks && quality >= need.BestQuality * 0.6)
+            || quality >= need.BestQuality * 1.10);
+
+    /// <summary>Records one look at a track's face, with the gallery match its embedding had (if it
+    /// was recognized). Returns true when this look changed who the track is — first recognized as
+    /// someone, or confirmed unknown — so the span is reported at once for alerts.</summary>
+    public bool RecordFace(int trackId, FaceLook look, Guid? matchPersonId, string? matchName, double? matchScore)
+    {
+        lock (_gate)
+        {
+            if (!_live.TryGetValue(trackId, out var e)) return false;
+            var face = e.Face ??= new FaceState();
+            face.Latest = look;
+            if (face.Beats(look)) face.Best = look;
+
+            var before = (face.PersonId, face.UnknownConfirmed);
+            if (look.Embedding is not null)
+            {
+                face.Looks++;
+                if (matchPersonId is { } pid && (face.MatchScore is null || matchScore > face.MatchScore))
+                {
+                    face.PersonId = pid;
+                    face.PersonName = matchName;
+                    face.MatchScore = matchScore;
+                    face.UnknownConfirmed = false;
+                }
+                if (face.PersonId is null && face.Looks >= UnknownAfterLooks) face.UnknownConfirmed = true;
+            }
+            return before != (face.PersonId, face.UnknownConfirmed);
+        }
+    }
+
+    /// <summary>For the live overlay: who the track is and where its face was last seen.</summary>
+    public (Guid? PersonId, string? Name, FaceLook? Face) LiveFaceOf(int trackId)
+    {
+        lock (_gate)
+        {
+            if (!_live.TryGetValue(trackId, out var e) || e.Face is not { } face) return (null, null, null);
+            return (face.PersonId, face.PersonName, face.Latest);
+        }
+    }
+
+    /// <summary>A named person was renamed or removed on the server: live tracks follow the new gallery.</summary>
+    public void RenamePeople(Func<Guid, string?> nameOf)
+    {
+        lock (_gate)
+        {
+            foreach (var e in _live.Values)
+            {
+                if (e.Face is { PersonId: { } pid } face) face.PersonName = nameOf(pid) ?? face.PersonName;
+            }
+        }
+    }
+
     public double? SpeedOf(int trackId)
     {
         lock (_gate) return _live.TryGetValue(trackId, out var e) ? e.SpeedKph : null;
@@ -185,7 +313,23 @@ public sealed class TrackObjectBook
             into.Lower ??= from.Lower;
             if (into.SpeedKph is null && from.SpeedKph is not null)
                 (into.SpeedKph, into.SpeedTrapId, into.SpeedAt) = (from.SpeedKph, from.SpeedTrapId, from.SpeedAt);
+            MergeFace(from, into);
         }
+    }
+
+    /// <summary>One person seen as two tracks (hidden behind something, then back) keeps one face: the
+    /// better look, both tracks' looks counted, and the stronger match.</summary>
+    private static void MergeFace(Entry from, Entry into)
+    {
+        if (from.Face is not { } f) return;
+        if (into.Face is not { } i) { into.Face = f; return; }
+        if (f.Best is { } fb && i.Beats(fb)) i.Best = fb;
+        if (f.Latest is { } fl && (i.Latest is null || fl.AtUtc > i.Latest.AtUtc)) i.Latest = fl;
+        i.Looks += f.Looks;
+        if (f.PersonId is not null && (i.MatchScore is null || f.MatchScore > i.MatchScore))
+            (i.PersonId, i.PersonName, i.MatchScore) = (f.PersonId, f.PersonName, f.MatchScore);
+        i.UnknownConfirmed = i.PersonId is null && (i.UnknownConfirmed || f.UnknownConfirmed || i.Looks >= UnknownAfterLooks);
+        if (f.LastTry > i.LastTry) i.LastTry = f.LastTry;
     }
 
     /// <summary>Moves tracks the tracker has dropped to the ended list, and forgets ended ones
@@ -198,6 +342,9 @@ public sealed class TrackObjectBook
             {
                 if (liveTrackIds.Contains(id)) continue;
                 _live.Remove(id);
+                // The person left before three looks agreed: a recognized face that matched nobody
+                // is unknown now.
+                if (e.Face is { PersonId: null, Looks: > 0 } face) face.UnknownConfirmed = true;
                 _finished.Add(e);
             }
             _finished.RemoveAll(e => nowUtc - e.LastSeen > FinishedRetention);

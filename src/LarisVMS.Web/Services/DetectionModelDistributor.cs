@@ -6,7 +6,7 @@ using LarisVMS.Core.Localization;
 namespace LarisVMS.Web.Services;
 
 /// <summary>
-/// Serves detection-model <c>.onnx</c> files to recorder nodes (<c>GET /api/nodes/detection-model/{family}/{variant}</c>).
+/// Serves detection-model files (<c>.onnx</c>, and the Coral's built-in <c>.tflite</c>) to recorder nodes (<c>GET /api/nodes/detection-model/{family}/{variant}</c>).
 /// YOLOX models aren't bundled in the node package — a node fetches the size it needs from here on
 /// first use and caches it locally. The server keeps its own cache directory and, on a miss, fetches
 /// once from the pinned upstream URL for that family+variant. The server is the only tier that needs
@@ -44,6 +44,35 @@ public sealed class DetectionModelDistributor(
             ["x"] = new("yolox_x.onnx", "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_x.onnx",
                 "C892D7AAF1C4746D8A4D675BEC669A4DB4F434B4EE1EFB654BC9B353379C7C55"),
         },
+        // Face detection and recognition (Faces.Enabled), fetched only once a node has a camera with
+        // faces on. Both pinned to a Hugging Face commit and checked against their SHA-256. YuNet is
+        // OpenCV's (MIT); AuraFace v1 is fal's ArcFace-style recognizer (Apache-2.0) — only its
+        // recognizer, never the SCRFD detector its repository also carries (that one is non-commercial).
+        // Override with DetectionModels:face:yunet / DetectionModels:face:auraface (+ -sha256).
+        ["face"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["yunet"] = new("face_detection_yunet_2023mar.onnx",
+                "https://huggingface.co/opencv/face_detection_yunet/resolve/3cc26e7f1014a5ee5d74a42acee58bafc9d0a310/face_detection_yunet_2023mar.onnx",
+                "8F2383E4DD3CFBB4553EA8718107FC0423210DC964F9F4280604804ED2552FA4"),
+            ["auraface"] = new("auraface_v1_glintr100.onnx",
+                "https://huggingface.co/fal/AuraFace-v1/resolve/af6d057c9b0ec4071d4c49c80e3539258798b609/glintr100.onnx",
+                "A7933EA5330113B01C9B60351D8F4C33003F145D8470AC5F0E52EE2EFFE25C60"),
+        },
+        // AI accelerator modules' built-in detection models (AiAccelerator.EdgeTpu / Hailo), fetched
+        // only once a node runs detection on one.
+        // Google Coral Edge TPU: SSDLite MobileDet (COCO, 320x320, quantization-aware trained, with the
+        // TFLite detection postprocess built in) — Frigate's default, Apache-2.0, from google-coral/
+        // test_data pinned to commit 104342d2. Its labels are the 90-slot COCO map, built into the
+        // Vision Service (Coco90Labels). Override with DetectionModels:edgetpu:ssdlite_mobiledet.
+        ["edgetpu"] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ssdlite_mobiledet"] = new("ssdlite_mobiledet_coco_qat_postprocess_edgetpu.tflite",
+                "https://raw.githubusercontent.com/google-coral/test_data/104342d2d3480b3e66203073dac24f4e2dbb4c41/ssdlite_mobiledet_coco_qat_postprocess_edgetpu.tflite",
+                "B69E508EF2A670E06B80BD3E5559A827D5CD8D557C95D5E332CBF1D31D434A2E"),
+        },
+        // Hailo-8 / 8L deliberately has no built-in model: the Model Zoo's ready-made HEFs are YOLO
+        // variants under GPL-3.0 upstream, so the server never fetches one. Users drop their own .hef
+        // (and its .json sidecar) into the node's models folder.
     };
 
     private readonly SemaphoreSlim _fetchGate = new(1, 1);

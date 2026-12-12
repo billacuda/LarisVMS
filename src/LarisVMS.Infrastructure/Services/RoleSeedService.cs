@@ -327,7 +327,17 @@ public class RoleSeedService(
         await GrantOnceAsync("Grants.Recording.Manual.v1", ("Recording", "Manual"),
             _ => db.CameraAccesses.Where(a => a.PrincipalType == CameraAccessPrincipalType.Role && (a.Actions & CameraAccessActions.Record) != 0)
                 .Select(a => a.PrincipalId).Distinct().ToListAsync(ct), ct);
+
+        // Faces: seeing and naming people is for System Admin and Security Manager; Investigator/Auditor
+        // may see them. (Super Admin passes every check.) Everyone else is added in the matrix.
+        await GrantOnceAsync("Grants.Faces.View.v1", ("Faces", "View"),
+            _ => RoleIdsForTagsAsync([RoleTags.SystemAdmin, RoleTags.SecurityManager, RoleTags.Auditor], ct), ct);
+        await GrantOnceAsync("Grants.Faces.Edit.v1", ("Faces", "Edit"),
+            _ => RoleIdsForTagsAsync([RoleTags.SystemAdmin, RoleTags.SecurityManager], ct), ct);
     }
+
+    private Task<List<string>> RoleIdsForTagsAsync(string[] tags, CancellationToken ct) =>
+        db.RoleProfiles.Where(p => tags.Contains(p.Tag)).Select(p => p.RoleId).Distinct().ToListAsync(ct);
 
     /// <summary>The Record camera action is new, so existing access rows don't have it. Without this,
     /// current operators would be granted the permission and still see no button.</summary>

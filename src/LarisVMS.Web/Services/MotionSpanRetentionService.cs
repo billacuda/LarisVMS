@@ -55,7 +55,15 @@ public class MotionSpanRetentionService(IServiceScopeFactory scopeFactory, ILogg
                 await scope.ServiceProvider.GetRequiredService<SpeedRollupService>().RollupAsync(DateTime.UtcNow, stoppingToken);
                 // And object paths, for the scene heatmap.
                 await scope.ServiceProvider.GetRequiredService<SceneHeatRollupService>().RollupAsync(DateTime.UtcNow, stoppingToken);
+                // And named people's activity, which needs the faces' paths.
+                await scope.ServiceProvider.GetRequiredService<PersonActivityRollupService>().RollupAsync(DateTime.UtcNow, stoppingToken);
                 await SweepAsync(db, settings, stoppingToken);
+                var (removedFaces, removedPeople) = await SweepFacesAsync(db, DateTime.UtcNow, stoppingToken);
+                if (removedFaces > 0 || removedPeople > 0)
+                    logger.LogInformation("Removed {Faces} face(s) and {People} unnamed group(s) past retention.", removedFaces, removedPeople);
+                // Grouping keeps people in memory: a new version makes it reload without the removed ones.
+                if (removedPeople > 0)
+                    await scope.ServiceProvider.GetRequiredService<IFaceService>().BumpGalleryVersionAsync(stoppingToken);
                 await SweepTalkRecordingsAsync(db, stoppingToken);
                 await SweepManualRecordingsAsync(db, stoppingToken);
                 var eventDays = await settings.GetAsync(CameraEventRetentionDaysKey, DefaultCameraEventRetentionDays, ct: stoppingToken);
@@ -71,6 +79,29 @@ public class MotionSpanRetentionService(IServiceScopeFactory scopeFactory, ILogg
             try { await Task.Delay(SweepInterval, stoppingToken); }
             catch (OperationCanceledException) { break; }
         }
+    }
+
+    /// <summary>Faces follow their footage: when a span is deleted its objects go, and the database
+    /// clears each face's link to its object. Then:
+    /// <list type="bullet">
+    ///   <item>a face whose footage is gone is deleted — unless nobody has named its person and
+    ///     Faces.UnknownRetentionDays keeps it longer (KeepUntilUtc in the future);</item>
+    ///   <item>a face of nobody named whose KeepUntilUtc has passed is deleted even while its footage
+    ///     is still kept, so the setting can also keep unknown faces for less time;</item>
+    ///   <item>an unnamed person left with no faces goes too (with their reference faces).</item>
+    /// </list>
+    /// Named people keep their reference faces, so they are still recognized. Returns the faces removed.</summary>
+    internal static async Task<(int Faces, int People)> SweepFacesAsync(ApplicationDbContext db, DateTime nowUtc, CancellationToken ct)
+    {
+        var faces = await db.Faces
+            .Where(f => (f.DetectedObjectId == null
+                    && (f.KeepUntilUtc == null || f.KeepUntilUtc < nowUtc || (f.PersonId != null && f.Person!.Name != null)))
+                || (f.KeepUntilUtc != null && f.KeepUntilUtc < nowUtc && (f.PersonId == null || f.Person!.Name == null)))
+            .ExecuteDeleteAsync(ct);
+        var people = await db.People
+            .Where(p => p.Name == null && !db.Faces.Any(f => f.PersonId == p.Id))
+            .ExecuteDeleteAsync(ct);
+        return (faces, people);
     }
 
     /// <summary>internal, not private: unit-tested directly against an InMemory ApplicationDbContext

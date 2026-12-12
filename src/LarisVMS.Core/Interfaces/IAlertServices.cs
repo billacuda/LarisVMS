@@ -30,7 +30,10 @@ public sealed record AlertEventDetails(
     string? Label = null,
     long? SpanId = null,
     DateTime? StartedUtc = null,
-    double? SpeedKph = null)
+    double? SpeedKph = null,
+    /// <summary>Face alerts: the recognized person (null for an unknown face).</summary>
+    Guid? PersonId = null,
+    string? PersonName = null)
 {
     public string? SnapshotPath => CameraId is { } camera && SpanId is { } span && Category is not null
         ? $"/api/v1/cameras/{camera}/events/{span}/snapshot"

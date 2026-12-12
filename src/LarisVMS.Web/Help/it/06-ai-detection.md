@@ -152,6 +152,39 @@ La pagina **Modifica** di una telecamera può scegliere un proprio elenco invece
 
 La **soglia di jitter** è il più piccolo movimento in pixel che conti, qualunque sia la dimensione dell’oggetto. In modalità Legacy, il **rifiuto del jitter degli oggetti fermi** attenua il tremolio di un veicolo parcheggiato lontano; può anche mantenere come fermo un oggetto davvero lento, per questo è disattivato per impostazione predefinita. Non si applica a Standard, che gestisce da sé il tremolio.
 
+## Volti
+
+Il rilevamento dei volti cerca il volto di ogni persona tracciata e riconosce le persone a cui ha dato un nome. È disattivato per impostazione predefinita: lo attivi in **Impostazioni → Rilevamento IA → Volti**, oppure per una telecamera con **Rilevamento dei volti** nella sua pagina **Modifica**. Funziona solo sulle telecamere con il rilevamento IA attivo, perché cerca i volti sulle persone che quel rilevamento traccia.
+
+- **Un volto per passaggio.** Mentre una persona è tracciata, il suo volto viene guardato alcune volte al secondo e si conserva solo la vista migliore: la più grande, la più nitida, la più frontale. Chi passa dietro un albero e riesce sullo stesso percorso resta una sola persona, con un solo volto, non una pila di volti quasi identici.
+- **Risoluzione piena.** Le immagini di rilevamento sono larghe solo circa 640 pixel, troppo poco per un volto a più di qualche metro. Una telecamera con i volti attivi legge quindi anche il suo flusso a risoluzione piena (fino a 1920 pixel) alcune volte al secondo, solo per i volti. I volti hanno bisogno di pixel: il flusso **Principale**, o un flusso secondario di almeno 720p (**Flusso di rilevamento** nella pagina **Modifica** della telecamera), funziona meglio. **Volto più piccolo da riconoscere** (40 pixel per impostazione predefinita) salta i volti troppo piccoli per distinguerli; contano comunque come volto.
+- **Raggruppamento.** I volti simili vengono raggruppati automaticamente in persone, come fanno le app di foto. Un gruppo nasce quando si trovano tre volti simili (**Volti per creare un gruppo**), e **Distanza di raggruppamento** stabilisce quanto devono somigliarsi.
+- **Dare un nome.** La pagina **Persone** mostra ogni gruppo. Gli dia un nome e quella persona verrà riconosciuta da allora su ogni telecamera: dal vivo, nelle istantanee, nella pagina Attività e negli avvisi. **Aggiungi una persona da una foto** dà un nome a qualcuno ancora prima che passi davanti a una telecamera.
+- **Correggere gli errori.** Se una persona compare in più gruppi (per esempio uno di giorno e uno di notte all’infrarosso), li unisca: ogni suo aspetto conterà allora come quella sola persona. Ogni persona conserva fino a 20 volti di riferimento, scelti per coprire i suoi diversi aspetti (fino a 40 per una persona unita), così che ognuno venga riconosciuto. Nella pagina di una persona, spunti dei volti per spostarli a qualcun altro, o li segni come **Non è questa persona**: il raggruppamento non li rimetterà lì. **Forse la stessa persona** propone gruppi da unire.
+- **Nomi sulle istantanee e sul video dal vivo.** Attivi **Nomi sulle istantanee** per mostrare chi è stato riconosciuto in ogni istantanea, e filtrare le istantanee per persona. Dal vivo, **Nomi** (accanto a In movimento, Fermo e Colore) etichetta le persone riconosciute sopra il loro volto.
+- **Attività.** Nella pagina **Attività**, spunti delle persone in **Persone** per vedere solo quando e dove sono state viste. In **Scena**, **Mostra i loro percorsi** traccia i percorsi fatti sopra la mappa di calore, finché quelle registrazioni sono conservate.
+- **Chi può vederlo.** L’autorizzazione **Faces.View** mostra persone, nomi, badge e la loro attività. **Faces.Edit** le nomina, le unisce, le sposta e le elimina. Per chi non ha Faces.View il server rimuove i nomi, invece di limitarsi a nasconderli. Dare nomi, unire ed eliminare viene registrato nel registro di controllo.
+- **Quanto restano i volti.** I volti se ne vanno con le loro registrazioni. **Conserva i volti sconosciuti** conserva invece per quei giorni i volti delle persone a cui nessuno ha dato un nome (0 li conserva quanto le registrazioni). I volti di riferimento di una persona con nome restano finché non la elimina. Le miniature dei volti sono salvate nel database del server.
+- **Maschere di privacy.** Un volto dentro un’area di privacy non viene mai conservato.
+
+Il riconoscimento facciale produce dati biometrici. In molti luoghi (il GDPR nell’UE e nel Regno Unito, il BIPA dell’Illinois e altri) registrarli richiede una base giuridica, un’informativa o un consenso. Verifichi cosa vale nel suo caso prima di attivarlo, e tenga breve **Conserva i volti sconosciuti**.
+
+## Modelli dei volti
+
+Due modelli sono integrati e si scaricano dal server la prima volta che un registratore ne ha bisogno (il server ha bisogno di un accesso in uscita a Hugging Face una volta, oppure copi i file nella sua cartella `detection-models`):
+
+- **yunet** trova i volti: YuNet di OpenCV (licenza MIT), circa 230 KB, abbastanza veloce su una CPU.
+- **auraface** li riconosce: AuraFace v1 di fal (Apache 2.0), un modello in stile ArcFace con embedding di 512 valori, circa 260 MB.
+
+Per usare il suo, come buffalo_l di InsightFace dove la sua licenza lo consente, metta i file `.onnx` in `models/faces` su ogni registratore, ciascuno accanto a un file `.json` con lo stesso nome, e scriva il nome del modello (il nome del file senza `.onnx`) in **Modelli dei volti**:
+
+```json
+{ "task": "face-detection", "decoder": "scrfd", "inputSize": 640 }
+{ "task": "face-embedding", "embeddingModel": "buffalo_l-w600k_r50" }
+```
+
+I volti riconosciuti da un modello non si possono confrontare con quelli di un altro. Dopo aver cambiato il modello di riconoscimento, le persone vengono riconosciute di nuovo man mano che arrivano nuovi volti, e i loro volti di riferimento vengono ricostruiti da quelli nuovi.
+
 ## Backend esterno
 
 **Servizio HTTP esterno** non esegue alcun modello sul nodo. Ogni fotogramma viene inviato a un server di inferenza che Lei gestisce, il quale restituisce i riquadri come JSON. Lo usi per modelli che LarisVMS non include, o per nodi senza GPU. Tracciamento, istantanee, timeline e sovrapposizione dal vivo funzionano allo stesso modo.

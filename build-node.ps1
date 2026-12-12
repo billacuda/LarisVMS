@@ -76,6 +76,9 @@ param(
     [string]$OutputRoot         = (Join-Path $PSScriptRoot 'publish\LarisVMS.Node'),
     [string]$Configuration      = 'Release',
     [switch]$SkipVision,
+    # A Linux build normally refuses to finish without the committed TensorFlow Lite C library
+    # (third_party/tflite/linux-x64), since the Coral Edge TPU needs it; this builds without it.
+    [switch]$SkipTflite,
     [string]$ExtraPublishPath,
     [string]$PublisherKeyPath,
     [ValidateSet('win-x64', 'linux-x64')][string]$Platform = 'win-x64',
@@ -265,6 +268,24 @@ if (-not $SkipVision) {
         }
     } else {
         Write-Host "    $cudaProviderName not found in the CUDA backend — CUDA acceleration won't be available on any node." -ForegroundColor Yellow
+    }
+
+    # Google Coral Edge TPU (AiAccelerator.EdgeTpu): the TensorFlow Lite C library the Vision Service
+    # loads from onnxruntime-backends/tflite/ (EdgeTpuRuntime). Linux x64 only, like the Coral support
+    # itself; built once from source by tools/build-tflite-c.sh (TensorFlow v2.19.1, matched to the
+    # libedgetpu 16.0TF2.19.1 build) and committed to third_party/tflite/linux-x64/ (see its README).
+    # Staged before the backends tree is stamped so pushed updates carry it too. libedgetpu itself is
+    # the libedgetpu1-std system package.
+    if (-not $isWindowsBuild -and -not $SkipTflite) {
+        $tfliteSource = Join-Path $PSScriptRoot 'third_party/tflite/linux-x64/libtensorflowlite_c.so'
+        if (-not (Test-Path $tfliteSource)) {
+            throw "third_party/tflite/linux-x64/libtensorflowlite_c.so is missing — the Coral Edge TPU needs it. Build it once with " +
+                "tools/build-tflite-c.sh on a Linux machine and commit it (see third_party/tflite/linux-x64/README.md), or pass -SkipTflite."
+        }
+        $tfliteDir = Join-Path $pkgOut 'onnxruntime-backends/tflite'
+        New-Item -ItemType Directory -Path $tfliteDir -Force | Out-Null
+        Copy-Item $tfliteSource $tfliteDir -Force
+        Write-Ok "TensorFlow Lite C library staged (Coral Edge TPU)"
     }
 
     # The native backend libraries, for pushed updates (BackendsBundle): stamp the tree (the MSI and

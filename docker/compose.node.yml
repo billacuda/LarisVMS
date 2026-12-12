@@ -7,7 +7,7 @@ services:
     # The base image runs AI detection on an Intel GPU or the CPU. For NVIDIA GPUs, use the -cuda tag
     # (CUDA and cuDNN) or the -tensorrt tag (adds TensorRT), with the NVIDIA Container Toolkit
     # installed on this machine and the GPU block below.
-    image: ghcr.io/billacuda/larisvms-node:latest   # or 0.223.2, 0.223.2-cuda, 0.223.2-tensorrt, cuda, tensorrt
+    image: ghcr.io/billacuda/larisvms-node:latest   # or 0.224.0, 0.224.0-cuda, 0.224.0-tensorrt, cuda, tensorrt
     container_name: larisvms-node
     hostname: larisvms-node-1   # the name this node shows under Nodes
     network_mode: host
@@ -34,6 +34,14 @@ services:
     # Intel GPU (OpenVINO AI detection) and VAAPI video encoding:
     # devices:
     #   - /dev/dri:/dev/dri
+    # AI accelerator modules (choose the matching Accelerator on the node's page; Auto never picks one):
+    #   - /dev/accel:/dev/accel        # Intel NPU (Core Ultra), needs the host's intel-npu-driver
+    #   - /dev/apex_0:/dev/apex_0      # Google Coral PCIe/M.2, needs the host's gasket-dkms driver
+    #   - /dev/bus/usb:/dev/bus/usb    # Google Coral USB (the whole bus: it re-enumerates on first use)
+    #   - /dev/hailo0:/dev/hailo0      # Hailo-8/8L, needs the host's hailort-pcie-driver, and the
+    #                                  # host's HailoRT mounted in (see the volume below)
+    # volumes (add to the list above for a Hailo):
+    #   - /usr/lib/libhailort.so.4.20.0:/usr/lib/libhailort.so:ro
     # NVIDIA GPU, with the -cuda or -tensorrt tag:
     # deploy:
     #   resources:

@@ -90,7 +90,11 @@ public record NodeMotionHeatReport(Guid CameraId, DateTime HourUtc, int GridSize
 /// <summary>Which execution provider a node's AI detection ended up on, and why when it isn't the
 /// one asked for — e.g. requested Nvidia, running DirectML because cuDNN is missing, which is several
 /// times slower. Shown on the Nodes page; a newly degraded backend notifies Super Admins.</summary>
-public record NodeVisionBackendDto(string Requested, string Provider, bool NeedsAttention, List<string> Notes);
+public record NodeVisionBackendDto(string Requested, string Provider, bool NeedsAttention, List<string> Notes,
+    /// <summary>The AI accelerator module object detection runs on ("Coral Edge TPU", "Hailo",
+    /// "Rockchip NPU"), or null when it runs on ONNX Runtime (<see cref="Provider"/>). Faces always run
+    /// on <see cref="Provider"/>.</summary>
+    string? DetectorDevice = null);
 
 /// <summary>A node machine's host load, sampled each heartbeat. CPU is percent busy across all cores
 /// since the previous sample; network is total bytes/s across its active adapters since then.</summary>
@@ -348,7 +352,12 @@ public record NodeConfigCameraDto(Guid CameraId, string Name, string? Username, 
     /// HTTP audio API only, for a camera that accepts ONVIF audio but plays nothing).
     /// DeviceBaseUri: the camera's scheme+host+port from its device address, used by "CameraApi"
     /// when no vendor integration supplies one. Appended last; an older server's config means Auto.</summary>
-    string TalkMethod = "Auto", string? DeviceBaseUri = null);
+    string TalkMethod = "Auto", string? DeviceBaseUri = null,
+    /// <summary>Faces.Enabled / Faces.Confidence (Camera &rarr; Node &rarr; Global): look for and
+    /// recognize faces on this camera's tracked people. Only acted on when AI detection is on.
+    /// Faces.MinRecognitionPx / Faces.MinClarity (global): the smallest and least clear face that's
+    /// kept. Appended last; an older server means off.</summary>
+    bool FaceDetection = false, double FaceConfidence = 0.75, int FaceMinRecognitionPx = 40, int FaceMinClarity = 35);
 
 /// <summary>Node → Web: POST /api/nodes/footage-keys — the camera's data key for a UTC day.</summary>
 public record FootageKeyRequest(Guid CameraId, DateOnly Day);
@@ -579,7 +588,12 @@ public record NodeConfigResponse(List<NodeConfigCameraDto> Cameras, string? Stor
     /// self-signed certificate is allowed for this; the server pins it) and, once it does, refuses
     /// media and control requests on the plain port from anywhere but this machine. Appended last; an
     /// older server sends false.</summary>
-    bool EncryptServerConnection = false);
+    bool EncryptServerConnection = false,
+    /// <summary>Faces (global): which face models to use, the match threshold, and the version of the
+    /// named-people gallery. When the version differs from what the Vision Service holds, the node
+    /// fetches GET api/nodes/face-gallery and pushes it there. Null version: no gallery yet.</summary>
+    string FaceDetectorModel = "yunet", string FaceEmbedderModel = "auraface", double FaceMatchThreshold = 0.45,
+    string? FaceGalleryVersion = null);
 
 /// <summary>One evidence lock's footage range, as the node needs it.</summary>
 public record NodeConfigProtectedRangeDto(Guid CameraId, DateTime FromUtc, DateTime ToUtc);

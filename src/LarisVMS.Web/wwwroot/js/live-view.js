@@ -1010,6 +1010,9 @@
     var BOX_LINE_WIDTH = 2;
     // Idle boxes: dashed and faded so moving ones stand out.
     var IDLE_ALPHA = 0.55;
+    // Recognized-person name labels and face boxes: one fixed, high-contrast color, distinct from
+    // every category color, so a name never reads as an object label.
+    var NAME_COLOR = '#facc15';
     var IDLE_DASH = [6, 4];
     // Travel paths (startDetectionOverlay's setShowPath): a new point once the box's centre has
     // moved this many screen pixels; an object whose point hasn't moved for PATH_STILL_MS counts
@@ -1195,6 +1198,8 @@
         // turned off on the toolbar.
         var showSpeed = true;
         var showColor = true;
+        // Names of recognized people (face recognition). On unless turned off on the toolbar.
+        var showNames = true;
         var trails = Object.create(null); // keyed by track id from the node: no prototype
         var pathLingerMs = 5000;
         var pathDissolveMs = 3000;
@@ -1296,6 +1301,26 @@
                     text: label, color: color, idle: idle, w: ctx.measureText(label).width + 8, h: BOX_LABEL_HEIGHT,
                     box: { x: x, y: y, w: boxW, h: boxH }
                 });
+
+                // A recognized person: their name over their face (or their box when no face is in
+                // view right now), in its own style so it never reads as an object label. Names
+                // only arrive for viewers allowed to see them (the server removes them otherwise).
+                if (showNames && box.personName) {
+                    var anchor = { x: x, y: y, w: boxW, h: boxH };
+                    if (typeof box.faceX === 'number' && typeof box.faceW === 'number' && box.faceW > 0) {
+                        anchor = { x: offsetX + box.faceX * dw, y: offsetY + box.faceY * dh, w: box.faceW * dw, h: box.faceH * dh };
+                        ctx.strokeStyle = NAME_COLOR;
+                        ctx.lineWidth = 1.5;
+                        ctx.globalAlpha = idle ? IDLE_ALPHA : 1;
+                        ctx.strokeRect(anchor.x, anchor.y, anchor.w, anchor.h);
+                        ctx.globalAlpha = 1;
+                    }
+                    var nameText = '👤 ' + box.personName;
+                    labels.push({
+                        text: nameText, color: NAME_COLOR, idle: idle, w: ctx.measureText(nameText).width + 8, h: BOX_LABEL_HEIGHT,
+                        box: anchor
+                    });
+                }
             });
 
             var placed = placeBoxLabels(labels, { x: offsetX, y: offsetY, w: dw, h: dh });
@@ -1422,6 +1447,10 @@
         function videoLatencyMs() { return videoLatencyMsFor(videoEl); }
 
         function lerp(a, b, f) { return a + (b - a) * f; }
+        function lerpOrNewer(a, b, f) {
+            if (typeof b !== 'number') return b;
+            return typeof a === 'number' ? lerp(a, b, f) : b;
+        }
 
         // Boxes for `atMs` on the capture timeline, interpolated between the two ticks bracketing it
         // and matched across them by trackId (assigned by ByteTracker, relayed end to end). Geometry
@@ -1474,6 +1503,11 @@
                     categoryText: b.categoryText, labelText: b.labelText, colorText: b.colorText,
                     movementState: b.movementState, confidence: b.confidence, colorHex: b.colorHex,
                     color: b.color, speedText: b.speedText,
+                    personId: b.personId, personName: b.personName,
+                    // The face box moves with its person, so it is blended the same way when both
+                    // ticks have one; otherwise the newer one (or none).
+                    faceX: lerpOrNewer(a.faceX, b.faceX, f), faceY: lerpOrNewer(a.faceY, b.faceY, f),
+                    faceW: lerpOrNewer(a.faceW, b.faceW, f), faceH: lerpOrNewer(a.faceH, b.faceH, f),
                     x: lerp(a.x, b.x, f), y: lerp(a.y, b.y, f),
                     w: lerp(a.w, b.w, f), h: lerp(a.h, b.h, f)
                 });
@@ -1637,6 +1671,8 @@
             // Speed and color in each box's label. Decoration only, like Confidence.
             setShowSpeed: function (on) { showSpeed = !!on; draw(); },
             setShowColor: function (on) { showColor = !!on; draw(); },
+            // Names of recognized people over their faces.
+            setShowNames: function (on) { showNames = !!on; draw(); },
             // How long a path stays after its object stops or leaves, before it dissolves.
             setPathLinger: function (ms) { if (typeof ms === 'number' && isFinite(ms) && ms >= 0) pathLingerMs = ms; },
             // How long that path then takes to dissolve from its start to its end.

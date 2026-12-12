@@ -93,6 +93,11 @@ public class Camera
     /// manually — the entry point every other ONVIF call is made relative to.</summary>
     public string DeviceServiceUri { get; set; } = string.Empty;
 
+    /// <summary>A camera added by its RTSP URL, without ONVIF: it has no device service address, and
+    /// its streams are the URLs it was added with. Not stored — every ONVIF camera has a
+    /// DeviceServiceUri (AddAsync always required one). Queries compare DeviceServiceUri with "".</summary>
+    public bool IsRtspOnly => string.IsNullOrEmpty(DeviceServiceUri);
+
     /// <summary>Encrypted at rest via SecretProtection (EncryptedNullableStringConverter).</summary>
     public string? Username { get; set; }
 

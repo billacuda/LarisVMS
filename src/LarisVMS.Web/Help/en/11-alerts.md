@@ -33,6 +33,15 @@ One detection alerts once. On a rule watching several cameras, the cooldown coun
 
 **Motion detected** fires within seconds of motion, from the server's motion detection or the camera's own motion events. Choose one camera, the cameras on one node, or any camera. With one camera chosen, **Zone** limits it to one of that camera's **Server motion** zones; leave it on **(whole camera)** for motion anywhere. The **Active** days and times work the same as for detection alerts. One stretch of motion alerts once, and the cooldown holds back the next one.
 
+### Face alerts
+
+With [face detection](/Help/ai-detection#faces) on, two more kinds of rule fire within seconds of someone walking into view:
+
+- **Known person arrives**: a person you've named is recognized. Tick the people to alert on, one or several; tick none for anyone you've named. Each person cools down on their own, so two people arriving together both alert.
+- **Unknown person**: a face that matches nobody you've named. It waits for three good looks at the face (or for the person to leave, if that's sooner), so one blurry frame doesn't set it off.
+
+Both can be set up at the same time, and both take the same **Camera**, **Zone** (where the person stands), and **Active** days and times as detection alerts. One person alerts once while they're in view. Face alerts name people, so they're only offered to, and only sent to, people with the **Faces.View** permission.
+
 ### Team channels
 
 Each rule can also send to email lists, webhooks, ntfy, Pushover, Slack, and Teams. Turn on a channel and fill in its fields. A webhook also sends what fired the alert, such as the camera and the detected object, which [Home Assistant](/Help/home-assistant#alerts-by-webhook) can use.

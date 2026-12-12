@@ -3,6 +3,7 @@ using LarisVMS.Core.Dtos;
 using LarisVMS.Core.Enums;
 using LarisVMS.Media;
 using LarisVMS.Vision.Inference;
+using LarisVMS.Vision.Inference.Accelerators;
 using LarisVMS.Vision.Models;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -48,9 +49,12 @@ public sealed class CameraPipelineManager : IAsyncDisposable
     // doesn't run twice when two cameras' /start calls race for the same size.
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _modelResolveGates = new();
 
+    private readonly FaceEngineHost _faceHost;
+
     public CameraPipelineManager(IOptions<VisionServiceOptions> options, IHttpClientFactory httpClientFactory,
-        ILoggerFactory loggerFactory, ILogger<CameraPipelineManager> logger)
+        ILoggerFactory loggerFactory, ILogger<CameraPipelineManager> logger, FaceEngineHost faceHost)
     {
+        _faceHost = faceHost;
         _options = options.Value;
         _httpClientFactory = httpClientFactory;
         _loggerFactory = loggerFactory;
@@ -130,10 +134,20 @@ public sealed class CameraPipelineManager : IAsyncDisposable
         // through ResolveModelPathCachedAsync, since a Custom model's path and its resolved decoder
         // both come from the same scan and must travel together.
         DiscoveredModel? customModel = null;
+        // An AI accelerator module (Vision__DetectorDevice) runs its own model format — the node's
+        // Custom model when it names one for this device, else the device's built-in model.
+        var detectorDevice = DetectorDevices.Parse(_options.DetectorDevice);
+        AcceleratorModel? acceleratorModel = null;
         string resolvedModelPath;
         if (external)
         {
             resolvedModelPath = string.Empty;
+        }
+        else if (detectorDevice != DetectorDevice.Ort)
+        {
+            acceleratorModel = await ResolveAcceleratorModelAsync(detectorDevice,
+                family == DetectionModelFamily.Custom ? request.LocalModelName : null, request.NodeCallbackBaseUrl, http);
+            resolvedModelPath = acceleratorModel.Path;
         }
         else if (family == DetectionModelFamily.Custom)
         {
@@ -157,7 +171,7 @@ public sealed class CameraPipelineManager : IAsyncDisposable
 
         if (!IsNewest(request.CameraId, call)) return; // stopped, or started again, meanwhile
 
-        var pipeline = new CameraDetectionPipeline(request, _options, _ffmpegPath, resolvedModelPath, family, dfineWeights, yoloXSize, aspectMode, dfineTensorRtMode, http, _loggerFactory, externalHttp, customModel);
+        var pipeline = new CameraDetectionPipeline(request, _options, _ffmpegPath, resolvedModelPath, family, dfineWeights, yoloXSize, aspectMode, dfineTensorRtMode, http, _loggerFactory, externalHttp, customModel, _faceHost, acceleratorModel);
         _pipelines[request.CameraId] = pipeline;
         _logger.LogInformation("Started watching camera {Camera} (id {CameraId}, {Width}x{Height}, hwaccel: {Hwaccel}).",
             request.DisplayName, request.CameraId, request.Width, request.Height, request.HardwareAcceleration ?? "none");
@@ -170,6 +184,74 @@ public sealed class CameraPipelineManager : IAsyncDisposable
     /// worth paying for always-current results (a model dropped in seconds ago shows up immediately).</summary>
     public IReadOnlyList<DiscoveredModel> ListDiscoveredModels() =>
         ModelDiscovery.Scan(ModelsDirectory(_options.ModelPath), _logger);
+
+    /// <summary>Drop-in models for this node's AI accelerator module (none when detection runs on ONNX
+    /// Runtime), for the same <c>GET /models</c> list.</summary>
+    public IReadOnlyList<(AcceleratorModel? Model, string Name, IReadOnlyList<string> Problems)> ListAcceleratorModels() =>
+        AcceleratorModelCatalog.Scan(ModelsDirectory(_options.ModelPath), DetectorDevices.Parse(_options.DetectorDevice), _logger);
+
+    /// <summary>The model an AI accelerator module runs: the named drop-in model (a <c>.tflite</c>,
+    /// <c>.hef</c> or <c>.rknn</c> with its sidecar) when Detection.LocalModelName names one, else the
+    /// device's built-in model, fetched from the server on first use. A named model that exists but
+    /// isn't usable is an error (its problems in the message), not a silent fallback.</summary>
+    private async Task<AcceleratorModel> ResolveAcceleratorModelAsync(DetectorDevice device, string? localModelName,
+        string nodeCallbackBaseUrl, HttpClient http)
+    {
+        var dir = ModelsDirectory(_options.ModelPath);
+        if (!string.IsNullOrWhiteSpace(localModelName))
+        {
+            var found = AcceleratorModelCatalog.Scan(dir, device, _logger)
+                .FirstOrDefault(m => string.Equals(m.Name, localModelName, StringComparison.OrdinalIgnoreCase));
+            if (found.Model is { } model) return model;
+            if (found.Name is not null)
+                throw new InvalidOperationException(
+                    $"The {DetectorDevices.DisplayName(device)} model \"{localModelName}\" isn't usable: {string.Join(" ", found.Problems)}");
+            _logger.LogWarning("Detection.LocalModelName \"{Name}\" isn't a {Extension} model in {Dir} — using the {Device}'s built-in model.",
+                localModelName, DetectorDevices.ModelExtension(device), dir, DetectorDevices.DisplayName(device));
+        }
+
+        if (AcceleratorModelCatalog.BuiltInFor(device) is not { } builtIn)
+        {
+            // No built-in (Hailo, RKNN): the one model dropped into the models folder, if there's one.
+            return AcceleratorModelCatalog.OnlyUsable(AcceleratorModelCatalog.Scan(dir, device, _logger), device, dir, out var error)
+                ?? throw new InvalidOperationException(error);
+        }
+        var path = await FetchModelFileAsync(builtIn.Family, builtIn.Variant, builtIn.FileName, nodeCallbackBaseUrl, http);
+        return new AcceleratorModel(builtIn.DisplayName, device, path, builtIn.InputSize, builtIn.Decoder, builtIn.Labels);
+    }
+
+    /// <summary>A model file from the server (through the node's model proxy), cached in the models
+    /// folder. The server SHA-checks what it serves (DetectionModelDistributor).</summary>
+    private async Task<string> FetchModelFileAsync(string family, string variant, string fileName, string nodeCallbackBaseUrl, HttpClient http)
+    {
+        var dir = ModelsDirectory(_options.ModelPath);
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, fileName);
+        if (File.Exists(path) && new FileInfo(path).Length > 0) return path;
+
+        var url = $"{nodeCallbackBaseUrl.TrimEnd('/')}/internal/detection-model/{family}/{variant}";
+        _logger.LogInformation("Model {File} isn't on this node yet — fetching it from the server via {Url}.", fileName, url);
+        using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException(
+                $"The node's model proxy returned {(int)response.StatusCode} for {family}/{variant}. The server needs one-time outbound " +
+                "access to the model host, or the file seeded into its detection-models folder.");
+
+        var tmp = path + ".tmp";
+        try
+        {
+            await using (var src = await response.Content.ReadAsStreamAsync())
+            await using (var dst = File.Create(tmp))
+                await src.CopyToAsync(dst);
+            if (new FileInfo(tmp).Length == 0) throw new InvalidOperationException("downloaded an empty file");
+            File.Move(tmp, path, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(tmp)) { try { File.Delete(tmp); } catch { /* best effort */ } }
+        }
+        return path;
+    }
 
     /// <summary>Resolves Detection.LocalModelName against this node's models directory for a Custom-
     /// family pipeline. Null when the name is blank, not found, or found but unusable (no valid
@@ -227,6 +309,8 @@ public sealed class CameraPipelineManager : IAsyncDisposable
     /// <see cref="Models.ModelDiscovery"/>.</summary>
     public static string DefaultModelsDirectory =>
         Path.Combine(LarisVMS.Core.LarisPaths.DataRoot, "models");
+
+    internal static string ModelsDirectoryFor(string configuredPath) => ModelsDirectory(configuredPath);
 
     private static string ModelsDirectory(string configuredPath)
     {
