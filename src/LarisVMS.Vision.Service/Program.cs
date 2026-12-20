@@ -62,6 +62,10 @@ var frameworkLogFilter = FrameworkLogFilter.HiddenUnlessDebug(visionFileLogger);
 builder.Logging.AddFilter("System.Net.Http.HttpClient", frameworkLogFilter);
 builder.Logging.AddFilter("Microsoft.AspNetCore", frameworkLogFilter);
 builder.Logging.AddFilter("Microsoft.Hosting.Lifetime", frameworkLogFilter);
+// The file follows Logging.Level all the way down to Debug/Trace (the face worker's "why was this
+// face dropped" lines are Debug); the console stays at the framework default.
+builder.Logging.AddFilter<FileLoggerProvider>(FrameworkLogFilter.ForFileLogger(visionFileLogger,
+    "System.Net.Http.HttpClient", "Microsoft.AspNetCore", "Microsoft.Hosting.Lifetime"));
 
 // Loopback-only — this is a localhost control channel between LarisVMS.Node and this sibling
 // process on the same machine (decision 3), never reached from the LAN. Port read directly from
@@ -205,6 +209,22 @@ app.MapPost("/faces/enroll", async (EnrollPhotoRequest request, FaceEngineHost f
     try
     {
         return Results.Ok(new EnrollPhotoResponse(await faces.EnrollPhotoAsync(request.Image)));
+    }
+    catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or FileNotFoundException)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
+});
+
+// Recognize stored face thumbnails again with the named models (the server re-embedding reference
+// faces for a new recognizer). Nothing is kept here.
+app.MapPost("/faces/embed", async (EmbedFacesRequest request, FaceEngineHost faces) =>
+{
+    if (request.Items is not { Count: > 0 and <= 64 } || string.IsNullOrWhiteSpace(request.DetectorModel) || string.IsNullOrWhiteSpace(request.EmbedderModel))
+        return Results.BadRequest(new { error = "Send 1 to 64 thumbnails, and the detector and recognizer to use." });
+    try
+    {
+        return Results.Ok(new EmbedFacesResponse(await faces.EmbedThumbnailsAsync(request)));
     }
     catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or FileNotFoundException)
     {

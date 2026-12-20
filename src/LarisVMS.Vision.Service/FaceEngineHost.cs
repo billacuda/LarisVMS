@@ -98,6 +98,47 @@ public sealed class FaceEngineHost : IDisposable
         return result;
     }
 
+    /// <summary>
+    /// Recognizes the face in each stored face thumbnail again with the named models, so a person's
+    /// reference faces carry over to a new recognizer. A thumbnail is the face with a margin around
+    /// it, so the face nearest its centre is the one. Uses the named models without making them the
+    /// ones photo enrollment uses.
+    /// </summary>
+    public async Task<List<EmbedFaceResult>> EmbedThumbnailsAsync(EmbedFacesRequest request)
+    {
+        // Only a built-in model that isn't on this node yet needs the callback (to fetch it).
+        var callback = _lastCallbackBaseUrl ?? "";
+        var detector = await GetDetectorCoreAsync(request.DetectorModel, callback);
+        var embedder = await GetEmbedderCoreAsync(request.EmbedderModel, callback);
+
+        var results = new List<EmbedFaceResult>(request.Items.Count);
+        foreach (var item in request.Items)
+        {
+            var image = item.Image is { Length: > 0 and <= MaxThumbnailBytes } ? DecodePhoto(item.Image, 640) : null;
+            var face = image is null ? null : CentralFace(detector.Detect(image, ThumbnailScoreThreshold), image.Width, image.Height);
+            if (image is null || face is null)
+            {
+                results.Add(new EmbedFaceResult(item.Key, null, embedder.EmbeddingModel));
+                continue;
+            }
+            var (embedding, _, _) = embedder.Embed(image, face.Landmarks);
+            results.Add(new EmbedFaceResult(item.Key, embedding, embedder.EmbeddingModel));
+        }
+        return results;
+    }
+
+    private const int MaxThumbnailBytes = 256 * 1024;
+
+    /// <summary>The thumbnail was cut around a face the camera's detector already accepted, so a
+    /// lower bar than live detection is safe.</summary>
+    private const float ThumbnailScoreThreshold = 0.3f;
+
+    internal static FaceBox? CentralFace(IReadOnlyList<FaceBox> faces, int width, int height) =>
+        faces.Where(f => f.Height >= FaceWorker.MinFacePixels / 2f)
+            .OrderBy(f => Math.Pow(f.X + f.Width / 2 - width / 2.0, 2) + Math.Pow(f.Y + f.Height / 2 - height / 2.0, 2))
+            .ThenByDescending(f => f.Width * f.Height)
+            .FirstOrDefault();
+
     private static BgraImage? DecodePhoto(byte[] bytes, int maxEdge)
     {
         using var decoded = SkiaSharp.SKBitmap.Decode(bytes);

@@ -23,10 +23,12 @@ public record MotionEvent(long SpanId, Guid CameraId, Guid? ZoneId, DateTime Sta
 /// <summary>A face as NodeService just recorded or updated it, for grouping and face alerts. Sent
 /// on every report that changes it. NodePersonId / NodeMatchScore are the node's live match;
 /// UnknownConfirmed means the node recognized it three times (or the person left) and matched nobody.
-/// ObjectX..H is the person's own box, for zone filters.</summary>
+/// ObjectX..H is the person's own box, for zone filters. Replay is an old face sent again to be
+/// regrouped (re-embedded for a new recognizer): grouped, but never alerted on.</summary>
 public record FaceObservation(long FaceId, Guid CameraId, long? SpanId, int TrackId, DateTime AtUtc,
     Guid? NodePersonId, double? NodeMatchScore, bool UnknownConfirmed, bool HasEmbedding,
-    double? ObjectX, double? ObjectY, double? ObjectW, double? ObjectH);
+    double? ObjectX, double? ObjectY, double? ObjectW, double? ObjectH,
+    bool Replay = false);
 
 /// <summary>Where NodeService hands each recorded face (FaceClusteringService). Must not block.</summary>
 public interface IFaceEventSink

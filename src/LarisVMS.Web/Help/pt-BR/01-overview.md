@@ -53,7 +53,7 @@ Os widgets são atualizados a cada minuto.
 
 O site inteiro funciona no navegador de um celular. A barra lateral abre pelo botão ☰ no canto superior esquerdo.
 
-Para instalá-lo como app, abra o site no Chrome no Android e escolha **Instalar app** no menu ⋮. No iOS, abra-o no Safari e escolha **Compartilhar → Adicionar à Tela de Início**. O app abre em tela cheia, sem a barra de endereço do navegador.
+Para instalá-lo como app, abra o site no Chrome no Android e escolha **Instalar app** no menu ⋮. No iOS, abra-o no Safari e escolha **Compartilhar → Adicionar à Tela de Início**. O app abre em tela cheia, sem a barra de endereço do navegador. Ele abre em **Ao vivo**, na última visualização usada; escolha outra [página inicial](/Help/users#start-page) se quiser. Deixe **Lembrar de mim** marcado ao entrar (no app ele já vem marcado), e o app mantém você conectado entre aberturas pelo tempo que durar a sessão da sua função.
 
 A instalação exige um certificado em que o celular confie. Os navegadores não instalam um site que usa o certificado autoassinado com o qual uma instalação nova começa; veja [Certificados](/Help/security#certificates).
 

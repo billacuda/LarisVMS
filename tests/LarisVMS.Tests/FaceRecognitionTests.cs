@@ -262,6 +262,51 @@ public class FaceRecognitionTests
         Assert.True(FaceReferenceSelector.AddsVariety(Unit(0, 1, 0), refs, 20, 20));
     }
 
+    // ── Grouping ────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void Grouping_CopiesOfOneSighting_CountOnce()
+    {
+        // One walk-by saved for four spans: four identical faces are one look, not a new person.
+        var look = Unit(1, 0.2f, 0);
+        Assert.False(FaceGrouping.IsEnoughForGroup(look, [Unit(1, 0.2f, 0), Unit(1, 0.2f, 0), Unit(1, 0.2f, 0)], 3));
+        Assert.Single(FaceGrouping.DistinctLooks([look, Unit(1, 0.2f, 0)]));
+        // Three real sightings, a little different each time, are.
+        Assert.True(FaceGrouping.IsEnoughForGroup(look, [Unit(1, 0.3f, 0), Unit(1, 0.2f, 0.1f), Unit(1, 0.3f, 0)], 3));
+    }
+
+    [Fact]
+    public void Grouping_BestPerson_UsesTheNamedBar_ForNamedPeople()
+    {
+        var named = Guid.NewGuid();
+        var unnamed = Guid.NewGuid();
+        (Guid, float[])[] refs = [(named, Unit(1, 0, 0)), (unnamed, Unit(0, 1, 0))];
+        bool IsNamed(Guid id) => id == named;
+
+        // 0.6 to the named person clears the 0.45 match bar.
+        Assert.Equal(named, FaceGrouping.BestPerson(Unit(0.6f, 0, 0.8f), refs, IsNamed, 0.45, 0.5)?.PersonId);
+        // 0.48 to the unnamed group falls under its 0.5 cluster bar.
+        Assert.Null(FaceGrouping.BestPerson(Unit(0, 0.48f, 0.877f), refs, IsNamed, 0.45, 0.5));
+        Assert.Equal(unnamed, FaceGrouping.BestPerson(Unit(0, 0.6f, 0.8f), refs, IsNamed, 0.45, 0.5)?.PersonId);
+    }
+
+    [Fact]
+    public void Grouping_GroupThatMissesOneByOne_MatchesTogether()
+    {
+        // Each look is about 0.42 to Bill's reference (under 0.45), off in a different direction, so
+        // their average is about 0.6: the group is Bill, not a new person.
+        var bill = Guid.NewGuid();
+        (Guid, float[])[] refs = [(bill, Unit(1, 0, 0, 0))];
+        float[] a = Unit(0.42f, 0.907f, 0, 0), b = Unit(0.42f, 0, 0.907f, 0), c = Unit(0.42f, 0, 0, 0.907f);
+        Assert.All(new[] { a, b, c }, e => Assert.Null(FaceGrouping.BestPerson(e, refs, _ => true, 0.45, 0.5)));
+        var match = FaceGrouping.GroupMatch(a, [b, c], refs, _ => true, 0.45, 0.5);
+        Assert.Equal(bill, match?.PersonId);
+        Assert.True(match!.Value.Similarity > 0.55f);
+
+        // A group of copies of one look is no steadier than the look itself.
+        Assert.Null(FaceGrouping.GroupMatch(a, [Unit(0.42f, 0.907f, 0, 0)], refs, _ => true, 0.45, 0.5));
+    }
+
     // ── One best face per track ─────────────────────────────────────────────
 
     private static TrackObjectBook.FaceLook Look(double quality, float[]? embedding = null, int at = 0) =>

@@ -31,11 +31,11 @@ else
 <div class="d-flex flex-wrap align-items-start gap-3 mb-3">
     @if (Person is { } person)
     {
-        <img src="/people/@person.Id/cover" alt="" width="96" height="96" class="rounded object-fit-cover" style="background: var(--bs-secondary-bg);" />
+        <img src="/people/@person.Id/cover?v=@person.CoverFaceId" alt="" width="96" height="96" class="rounded object-fit-cover" style="background: var(--bs-secondary-bg);" />
         <div class="flex-grow-1">
             <h1 class="mb-1 @(person.Name is null ? "fst-italic text-muted" : "")">@Title</h1>
             <div class="small text-muted">
-                @L.Plural("people.faceCount", Stats.Total)
+                @L.Plural("people.faceCount", Stats.FaceCount)
                 @if (Stats.FirstSeenUtc is { } first && Stats.LastSeenUtc is { } last)
                 {
                     <span> · @L["people.firstSeen"] <time datetime="@first.ToUtcIso()" data-local="g">@first.ToLocalTime().ToString("g")</time></span>

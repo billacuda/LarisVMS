@@ -212,6 +212,10 @@ builder.Logging.AddProvider(nodeFileLogger);
 var frameworkLogFilter = FrameworkLogFilter.HiddenUnlessDebug(nodeFileLogger);
 builder.Logging.AddFilter("Microsoft.AspNetCore", frameworkLogFilter);
 builder.Logging.AddFilter("Microsoft.Hosting.Lifetime", frameworkLogFilter);
+// The file follows Logging.Level all the way down to Debug/Trace; the console stays at the
+// framework default.
+builder.Logging.AddFilter<FileLoggerProvider>(FrameworkLogFilter.ForFileLogger(nodeFileLogger,
+    "Microsoft.AspNetCore", "Microsoft.Hosting.Lifetime"));
 
 // Failover plan phase 1: the optional second, client-facing Kestrel listener — a browser connecting
 // straight to this node for live/playback over HTTPS. Config is the local client-endpoint.json
@@ -1167,6 +1171,38 @@ app.MapPost("/faces/enroll", async (HttpContext ctx, EnrollPhotoRequest request,
     try
     {
         var response = await worker.VisionHttpClient.PostAsJsonAsync("/faces/enroll", request, ctx.RequestAborted);
+        ctx.Response.StatusCode = (int)response.StatusCode;
+        ctx.Response.ContentType = "application/json";
+        await response.Content.CopyToAsync(ctx.Response.Body, ctx.RequestAborted);
+    }
+    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+    {
+        ctx.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        await ctx.Response.WriteAsync("The Vision Service isn't running on this node.");
+    }
+});
+
+// Faces: recognize stored face thumbnails again with the named models, when the server re-embeds
+// reference faces for a new recognizer. Same relay and token as /faces/enroll, its own scope.
+app.MapPost("/faces/embed", async (HttpContext ctx, EmbedFacesRequest request, NodeWorker worker, SeenTokenCache seenTokens) =>
+{
+    var token = ExtractToken(ctx);
+    var currentKey = worker.MediaSigningKey;
+    if (currentKey is null)
+    {
+        ctx.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        return;
+    }
+    if (!MediaToken.TryValidateNodeControl(token, "faces-embed", currentKey, out var tokenError, out var tokenJti) || !seenTokens.TryConsume(tokenJti))
+    {
+        ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        await ctx.Response.WriteAsync(string.IsNullOrEmpty(tokenError) ? "token already used" : tokenError);
+        return;
+    }
+
+    try
+    {
+        var response = await worker.VisionHttpClient.PostAsJsonAsync("/faces/embed", request, ctx.RequestAborted);
         ctx.Response.StatusCode = (int)response.StatusCode;
         ctx.Response.ContentType = "application/json";
         await response.Content.CopyToAsync(ctx.Response.Body, ctx.RequestAborted);

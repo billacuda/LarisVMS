@@ -33,7 +33,7 @@ param(
     [string]$ProxyDir   = (Join-Path $PSScriptRoot 'publish\LarisVMS.Proxy\linux'),
     [string]$OutputDir  = (Join-Path $PSScriptRoot 'publish\installers'),
     [string]$Nfpm       = 'nfpm',
-    [string]$Maintainer = 'LarisVMS <billacuda@users.noreply.github.com>',
+    [string]$Maintainer = 'Billacuda Works <billacuda@users.noreply.github.com>',
     # Which products to package (each needs its publish folder).
     [ValidateSet('web', 'node', 'proxy')][string[]]$Products = @('web', 'node', 'proxy')
 )

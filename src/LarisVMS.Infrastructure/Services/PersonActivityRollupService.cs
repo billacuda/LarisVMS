@@ -12,17 +12,26 @@ namespace LarisVMS.Infrastructure.Services;
 /// DetectedObject carries the path. Rolled up hourly like SceneHeatRollupService (watermark plus a
 /// 48-hour re-roll), and an hour is redone on its own when faces in it were named, moved, or merged
 /// later (FaceHeatDirtyHour) — as long as faces for that hour are still on record; an hour whose
-/// faces have all aged out keeps the history it had. Kept as long as Activity.HistoryDays.
+/// faces have all aged out keeps the history it had. Also copies each named face's path into
+/// PersonPath, kept in step the same way, so the paths outlast the footage too. Kept as long as
+/// Activity.HistoryDays.
 /// </summary>
 public class PersonActivityRollupService(ApplicationDbContext db)
 {
     public const string WatermarkKey = "Faces.PersonActivity.RolledThroughUtc";
+    /// <summary>Separate from <see cref="WatermarkKey"/> so an install that already has the history
+    /// still copies the paths of every face it has, once.</summary>
+    public const string PathsWatermarkKey = "Faces.PersonPaths.SyncedThroughUtc";
     private static readonly TimeSpan Chunk = TimeSpan.FromDays(1);
     private const int DirtyBatch = 500;
 
-    public async Task<DateTime?> GetWatermarkAsync(CancellationToken ct = default)
+    public Task<DateTime?> GetWatermarkAsync(CancellationToken ct = default) => GetTimeAsync(WatermarkKey, ct);
+
+    public Task<DateTime?> GetPathsWatermarkAsync(CancellationToken ct = default) => GetTimeAsync(PathsWatermarkKey, ct);
+
+    private async Task<DateTime?> GetTimeAsync(string key, CancellationToken ct)
     {
-        var raw = await db.Settings.AsNoTracking().Where(s => s.Key == WatermarkKey).Select(s => s.Value).FirstOrDefaultAsync(ct);
+        var raw = await db.Settings.AsNoTracking().Where(s => s.Key == key).Select(s => s.Value).FirstOrDefaultAsync(ct);
         return DateTime.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var w)
             ? DateTime.SpecifyKind(w, DateTimeKind.Utc) : null;
     }
@@ -31,23 +40,82 @@ public class PersonActivityRollupService(ApplicationDbContext db)
     {
         var through = ActivityRollupService.FloorHour(nowUtc);
         var watermark = await GetWatermarkAsync(ct);
-        DateTime from;
-        if (watermark is { } w) from = w - ActivityRollupService.ReRollWindow;
-        else
+        var pathsWatermark = await GetPathsWatermarkAsync(ct);
+        DateTime? oldestFace = null;
+        if (watermark is null || pathsWatermark is null)
         {
             var oldest = await db.Faces.AsNoTracking().Where(f => f.PersonId != null)
                 .OrderBy(f => f.AtUtc).Select(f => (DateTime?)f.AtUtc).FirstOrDefaultAsync(ct);
-            from = oldest is { } o ? ActivityRollupService.FloorHour(DateTime.SpecifyKind(o, DateTimeKind.Utc)) : through;
+            oldestFace = oldest is { } o ? ActivityRollupService.FloorHour(DateTime.SpecifyKind(o, DateTimeKind.Utc)) : through;
         }
+        var from = watermark is { } w ? w - ActivityRollupService.ReRollWindow : oldestFace!.Value;
+        var pathsFrom = pathsWatermark is { } pw ? pw - ActivityRollupService.ReRollWindow : oldestFace!.Value;
 
+        // Paths older than the heat's re-roll window, the first time (an install that had the history
+        // before paths were kept).
+        for (var start = pathsFrom; start < from && start < through; start += Chunk)
+        {
+            var end = Min(start + Chunk, Min(from, through));
+            await SyncPathsAsync(start, end, null, ct);
+        }
         for (var start = from; start < through; start += Chunk)
         {
-            var end = start + Chunk < through ? start + Chunk : through;
+            var end = Min(start + Chunk, through);
             await RollChunkAsync(start, end, ct);
+            await SyncPathsAsync(start, end, null, ct);
         }
         await RedoDirtyHoursAsync(through, ct);
         await PruneAsync(nowUtc, ct);
-        await SetWatermarkAsync(through, ct);
+        await SetTimeAsync(WatermarkKey, through, ct);
+        await SetTimeAsync(PathsWatermarkKey, through, ct);
+    }
+
+    private static DateTime Min(DateTime a, DateTime b) => a < b ? a : b;
+
+    /// <summary>Copies the paths of the faces in a range into PersonPath: added for a face on a named
+    /// person, updated when the face moved to someone else, removed when it no longer belongs to a named
+    /// person. Rows whose face is gone (aged out with the footage) are left as they are.</summary>
+    internal async Task SyncPathsAsync(DateTime fromUtc, DateTime toUtc, Guid? cameraId, CancellationToken ct)
+    {
+        var faces = db.Faces.AsNoTracking().Where(f => f.AtUtc >= fromUtc && f.AtUtc < toUtc);
+        if (cameraId is { } c) faces = faces.Where(f => f.CameraId == c);
+        var current = await faces
+            .Select(f => new
+            {
+                f.Id, f.CameraId, f.AtUtc, f.PersonId,
+                Named = f.Person != null && f.Person.Name != null,
+                Path = f.DetectedObject != null ? f.DetectedObject.Path : null,
+            })
+            .ToListAsync(ct);
+        if (current.Count == 0) return;
+
+        var kept = db.PersonPaths.Where(p => p.AtUtc >= fromUtc && p.AtUtc < toUtc);
+        if (cameraId is { } k) kept = kept.Where(p => p.CameraId == k);
+        var byFace = (await kept.ToListAsync(ct)).ToDictionary(p => p.FaceId);
+        foreach (var f in current)
+        {
+            var wanted = f is { PersonId: not null, Named: true, Path: not null } && SceneHeat.ParsePath(f.Path).Count >= 2;
+            byFace.TryGetValue(f.Id, out var row);
+            if (!wanted)
+            {
+                if (row is not null) db.PersonPaths.Remove(row);
+                continue;
+            }
+            if (row is null)
+            {
+                db.PersonPaths.Add(new PersonPath
+                {
+                    FaceId = f.Id, CameraId = f.CameraId, PersonId = f.PersonId!.Value,
+                    AtUtc = DateTime.SpecifyKind(f.AtUtc, DateTimeKind.Utc), Path = f.Path!,
+                });
+            }
+            else
+            {
+                row.PersonId = f.PersonId!.Value;
+                row.Path = f.Path!;
+            }
+        }
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>Replaces a chunk's rows with what the faces say now, but never with less for an
@@ -87,6 +155,8 @@ public class PersonActivityRollupService(ApplicationDbContext db)
                 var computed = await AggregateAsync(db, [hour.CameraId], null, start, end, ct);
                 await db.PersonActivityHourly.Where(r => r.CameraId == hour.CameraId && r.HourUtc == start).ExecuteDeleteAsync(ct);
                 db.PersonActivityHourly.AddRange(computed);
+                await db.SaveChangesAsync(ct);
+                await SyncPathsAsync(start, end, hour.CameraId, ct);
             }
             db.FaceHeatDirtyHours.Remove(hour);
             await db.SaveChangesAsync(ct);
@@ -141,14 +211,15 @@ public class PersonActivityRollupService(ApplicationDbContext db)
         var days = int.TryParse(raw, out var d) && d > 0 ? d : ActivityRollupService.DefaultHistoryDays;
         var cutoff = nowUtc.AddDays(-days);
         await db.PersonActivityHourly.Where(r => r.HourUtc < cutoff).ExecuteDeleteAsync(ct);
+        await db.PersonPaths.Where(p => p.AtUtc < cutoff).ExecuteDeleteAsync(ct);
     }
 
-    private async Task SetWatermarkAsync(DateTime through, CancellationToken ct)
+    private async Task SetTimeAsync(string key, DateTime through, CancellationToken ct)
     {
         var value = through.ToString("o", CultureInfo.InvariantCulture);
-        var setting = await db.Settings.FirstOrDefaultAsync(s => s.Key == WatermarkKey, ct);
+        var setting = await db.Settings.FirstOrDefaultAsync(s => s.Key == key, ct);
         if (setting is null)
-            db.Settings.Add(new Setting { Id = Guid.NewGuid(), Key = WatermarkKey, Value = value, CreatedAt = DateTime.UtcNow, LastModifiedAt = DateTime.UtcNow, LastModifiedBy = "system" });
+            db.Settings.Add(new Setting { Id = Guid.NewGuid(), Key = key, Value = value, CreatedAt = DateTime.UtcNow, LastModifiedAt = DateTime.UtcNow, LastModifiedBy = "system" });
         else
         {
             setting.Value = value;

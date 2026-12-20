@@ -34,6 +34,10 @@ Bei aktivierter Option **Einstellungen → Sicherheit → Passwort für Administ
 
 Unter **Einstellungen → Benutzer** meldet **Abmelden** neben einer Person sie in jedem Browser ab. Sie kann sich erneut anmelden; deaktivieren Sie das Konto, um sie fernzuhalten.
 
+## Startseite
+
+Wählen Sie in der Seitenleiste **Persönliche Einstellungen** oder oben auf der Seite Ihren Namen, um die Seite festzulegen, die Sie sehen, wenn Sie sich anmelden oder LarisVMS öffnen, während Sie noch angemeldet sind. Es gibt zwei Auswahlen: eine für den Browser und eine für die auf dem Startbildschirm eines Telefons installierte App. Ein Browser startet auf dem Dashboard und die installierte App auf **Live** mit der zuletzt verwendeten Ansicht, bis Sie etwas anderes wählen. Angeboten werden nur Seiten, die Ihre Rolle öffnen kann.
+
 ## Rollen
 
 Eine Rolle ist ein benannter Satz von Berechtigungen, verwaltet unter **Einstellungen → Rollen**. Jede Rolle hat außerdem:

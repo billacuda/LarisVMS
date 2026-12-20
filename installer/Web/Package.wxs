@@ -6,7 +6,7 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:fw="http://wixtoolset.org/schemas/v4/wxs/firewall"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
-  <Package Name="LarisVMS Web" Manufacturer="LarisVMS" Version="$(var.ProductVersion)"
+  <Package Name="LarisVMS Web" Manufacturer="Billacuda Works" Version="$(var.ProductVersion)"
            UpgradeCode="760ED37E-D189-471A-A2FC-6E13E3F09979" Scope="perMachine" Compressed="yes" InstallerVersion="500">
     <SummaryInformation Description="!(loc.WebSummary)" />
     <MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallInitialize"

@@ -34,6 +34,10 @@ Con **Impostazioni → Sicurezza → Conferma la password per le pagine di ammin
 
 In **Impostazioni → Utenti**, **Disconnetti** accanto a una persona la disconnette da ogni browser. Può accedere di nuovo; disattivi l’account per tenerla fuori.
 
+## Pagina iniziale
+
+Selezioni **Preferenze** nella barra laterale, o il Suo nome in cima alla pagina, per scegliere la pagina che vede quando accede, o quando apre LarisVMS mentre ha ancora l’accesso. Ci sono due scelte: una per un browser e una per l’app installata nella schermata Home di un telefono. Un browser parte dalla Dashboard e l’app installata da **Dal vivo**, sull’ultima vista usata, finché non sceglie altro. Vengono proposte solo le pagine che il Suo ruolo può aprire.
+
 ## Ruoli
 
 Un ruolo è un insieme di autorizzazioni con un nome, gestito in **Impostazioni → Ruoli**. Ogni ruolo ha anche:

@@ -53,7 +53,7 @@ Les widgets s’actualisent chaque minute.
 
 Tout le site fonctionne dans un navigateur de téléphone. La barre latérale s’ouvre avec le bouton ☰ en haut à gauche.
 
-Pour l’installer comme application, ouvrez le site dans Chrome sur Android et choisissez **Installer l’application** dans le menu ⋮. Sur iOS, ouvrez-le dans Safari et choisissez **Partager → Sur l’écran d’accueil**. L’application s’ouvre en plein écran, sans la barre d’adresse du navigateur.
+Pour l’installer comme application, ouvrez le site dans Chrome sur Android et choisissez **Installer l’application** dans le menu ⋮. Sur iOS, ouvrez-le dans Safari et choisissez **Partager → Sur l’écran d’accueil**. L’application s’ouvre en plein écran, sans la barre d’adresse du navigateur. Elle s’ouvre sur **Direct**, sur la dernière vue utilisée ; choisissez une autre [page de démarrage](/Help/users#start-page) si vous le souhaitez. Laissez **Se souvenir de moi** coché à la connexion (il est déjà coché dans l’application), et l’application vous garde connecté d’un lancement à l’autre aussi longtemps que dure la session de votre rôle.
 
 L’installation nécessite un certificat auquel le téléphone fait confiance. Les navigateurs n’installent pas un site qui utilise le certificat auto-signé avec lequel démarre une installation neuve ; voir [Certificats](/Help/security#certificates).
 

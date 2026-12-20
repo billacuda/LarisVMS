@@ -91,6 +91,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<PersonMergeRedirect> PersonMergeRedirects => Set<PersonMergeRedirect>();
     public DbSet<AlertRulePerson> AlertRulePeople => Set<AlertRulePerson>();
     public DbSet<PersonActivityHourly> PersonActivityHourly => Set<PersonActivityHourly>();
+    public DbSet<PersonPath> PersonPaths => Set<PersonPath>();
     public DbSet<FaceHeatDirtyHour> FaceHeatDirtyHours => Set<FaceHeatDirtyHour>();
     public DbSet<SpeedTrap> SpeedTraps => Set<SpeedTrap>();
     public DbSet<SpeedHourlyStat> SpeedHourlyStats => Set<SpeedHourlyStat>();
@@ -789,7 +790,10 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             e.Property(x => x.Name).HasMaxLength(100);
             e.Property(x => x.EmbeddingModel).HasMaxLength(64);
             e.Property(x => x.CreatedBy).HasMaxLength(256);
-            e.HasIndex(x => x.Name);
+            // A name is one person (alert rules and the gallery go by person). Unnamed groups (null)
+            // don't collide: SQL Server filters them out of the index, MariaDB allows many nulls. Both
+            // compare names ignoring case (the databases' default collations).
+            e.HasIndex(x => x.Name).IsUnique();
         });
         builder.Entity<Face>(e =>
         {
@@ -831,6 +835,14 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             e.HasIndex(x => new { x.CameraId, x.HourUtc, x.PersonId }).IsUnique();
             e.HasIndex(x => new { x.PersonId, x.HourUtc });
             e.HasIndex(x => x.HourUtc);
+        });
+        builder.Entity<PersonPath>(e =>
+        {
+            e.Property(x => x.Path).IsRequired();
+            e.HasIndex(x => x.FaceId).IsUnique();
+            e.HasIndex(x => new { x.CameraId, x.PersonId, x.AtUtc });
+            e.HasIndex(x => x.PersonId);
+            e.HasIndex(x => x.AtUtc);
         });
         builder.Entity<FaceHeatDirtyHour>(e =>
         {

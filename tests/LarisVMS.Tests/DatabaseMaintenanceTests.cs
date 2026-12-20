@@ -31,4 +31,12 @@ public class DatabaseMaintenanceTests
         Assert.Equal(TimeSpan.FromHours(1), DatabaseMaintenanceService.UntilNextRun(new DateTime(2026, 10, 19, 2, 0, 0)));
         Assert.Equal(TimeSpan.FromHours(23), DatabaseMaintenanceService.UntilNextRun(new DateTime(2026, 10, 19, 4, 0, 0)));
     }
+
+    [Fact]
+    public void Statistics_AreUpdatedPerTable_WithQuotedNames()
+    {
+        // Per table, not sp_updatestats, which only sysadmin or the database's owner may run.
+        Assert.Equal("UPDATE STATISTICS [dbo].[Segments]", DatabaseMaintenanceService.StatisticsStatement("dbo", "Segments"));
+        Assert.Equal("UPDATE STATISTICS [dbo].[a]]b]", DatabaseMaintenanceService.StatisticsStatement("dbo", "a]b"));
+    }
 }

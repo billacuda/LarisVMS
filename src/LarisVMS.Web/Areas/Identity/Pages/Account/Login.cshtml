@@ -14,7 +14,7 @@
             </div>
         }
 
-        <form id="account" method="post">
+        <form id="account" method="post" data-redisplay="@(Request.Method == "POST" ? "true" : "false")">
             <input type="hidden" asp-for="ReturnUrl" />
             <div class="mb-3">
                 @if (Model.AdEnabled)
@@ -53,6 +53,7 @@
             <form method="post" asp-page="./ExternalLogin" class="mb-2">
                 <input type="hidden" name="provider" value="@LoginModel.EntraSchemeName" />
                 <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+                <input type="hidden" name="rememberMe" value="false" data-remember-mirror />
                 <button type="submit" class="btn btn-outline-secondary w-100">
                     <span aria-hidden="true">🪟</span> @L["account.login.signInWithMicrosoft"]
                 </button>
@@ -63,6 +64,7 @@
             <form method="post" asp-page="./ExternalLogin" class="mb-2">
                 <input type="hidden" name="provider" value="@LoginModel.GoogleSchemeName" />
                 <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+                <input type="hidden" name="rememberMe" value="false" data-remember-mirror />
                 <button type="submit" class="btn btn-outline-secondary w-100">
                     <span aria-hidden="true" class="fw-bold">G</span> @L["account.login.signInWithGoogle"]
                 </button>
@@ -70,3 +72,7 @@
         }
     </div>
 </div>
+
+@section Scripts {
+    <script src="~/js/login.js" asp-append-version="true"></script>
+}

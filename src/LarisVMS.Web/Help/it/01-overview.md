@@ -53,7 +53,7 @@ I widget si aggiornano ogni minuto.
 
 L’intero sito funziona nel browser di un telefono. La barra laterale si apre dal pulsante ☰ in alto a sinistra.
 
-Per installarlo come app, apra il sito in Chrome su Android e scelga **Installa app** dal menu ⋮. Su iOS lo apra in Safari e scelga **Condividi → Aggiungi alla schermata Home**. L’app si apre a schermo intero, senza la barra degli indirizzi del browser.
+Per installarlo come app, apra il sito in Chrome su Android e scelga **Installa app** dal menu ⋮. Su iOS lo apra in Safari e scelga **Condividi → Aggiungi alla schermata Home**. L’app si apre a schermo intero, senza la barra degli indirizzi del browser. Si apre su **Dal vivo**, sull’ultima vista usata; se vuole, scelga un’altra [pagina iniziale](/Help/users#start-page). Lasci selezionato **Ricordami** quando accede (nell’app è già selezionato) e l’app mantiene l’accesso tra un avvio e l’altro per tutta la durata della sessione del Suo ruolo.
 
 L’installazione richiede un certificato considerato attendibile dal telefono. I browser non installano un sito che usa il certificato autofirmato con cui parte una nuova installazione; vedere [Certificati](/Help/security#certificates).
 

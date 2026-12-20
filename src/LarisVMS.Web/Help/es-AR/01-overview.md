@@ -53,7 +53,7 @@ Los widgets se actualizan cada minuto.
 
 Todo el sitio funciona en el navegador de un teléfono. La barra lateral se abre desde el botón ☰ arriba a la izquierda.
 
-Para instalarlo como app, abrí el sitio en Chrome en Android y elegí **Instalar app** desde el menú ⋮. En iOS, abrilo en Safari y elegí **Compartir → Agregar a la pantalla de inicio**. La app se abre a pantalla completa, sin la barra de direcciones del navegador.
+Para instalarlo como app, abrí el sitio en Chrome en Android y elegí **Instalar app** desde el menú ⋮. En iOS, abrilo en Safari y elegí **Compartir → Agregar a la pantalla de inicio**. La app se abre a pantalla completa, sin la barra de direcciones del navegador. Abre en **En vivo**, en la última vista que usaste; elegí otra [página de inicio](/Help/users#start-page) si querés. Dejá marcado **¿Recordarme?** al iniciar sesión (en la app ya viene marcado), y la app mantiene tu sesión iniciada entre aperturas mientras dure la sesión de tu rol.
 
 Instalarlo necesita un certificado en el que el teléfono confíe. Los navegadores no instalan un sitio que usa el certificado autofirmado con el que arranca una instalación nueva; ver [Certificados](/Help/security#certificates).
 

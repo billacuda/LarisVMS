@@ -611,6 +611,9 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<DetectionAlertServ
 builder.Services.AddSingleton<FaceClusteringService>();
 builder.Services.AddSingleton<IFaceEventSink>(sp => sp.GetRequiredService<FaceClusteringService>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<FaceClusteringService>());
+// A new face recognizer: reference faces are recognized again through a node so people carry over.
+builder.Services.AddSingleton<FaceReembedService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<FaceReembedService>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<LarisVMS.Web.Services.HomeAssistant.HomeAssistantBridge>());
 builder.Services.AddHostedService<BookmarkRetentionService>();
 builder.Services.AddHostedService<ExportRetentionService>();
@@ -2395,7 +2398,7 @@ playbackRoutes.Get("/activity", async (HttpContext ctx, Guid cameraId, string? r
     return heatmap is null ? Results.NotFound() : Results.Json(heatmap);
 });
 
-// Faces: the paths named people walked (Activity → Scene → Show paths), while the footage is kept.
+// Faces: the paths named people walked (Activity → Scene → Show paths), kept as long as the activity history.
 playbackRoutes.Get("/person-paths", async (HttpContext ctx, Guid cameraId, string? range, int? fromHour, int? toHour,
     IActivityService activity, ICameraAccessService cameraAccess, IPermissionService permissions, CancellationToken ct) =>
 {
@@ -3182,7 +3185,11 @@ app.MapGet("/api/logs/audit/export", async (HttpContext ctx, string? q, string? 
     if (LocalDateFilter.EndOfDayUtc(to) is { } toUtc)
         query = query.Where(l => l.OccurredAt <= toUtc);
 
-    var logs = await query.OrderByDescending(l => l.OccurredAt).ToListAsync(ct);
+    // Taking a copy of the audit log is itself recorded.
+    var count = await query.CountAsync(ct);
+    await audit.LogAsync("AuditLog.Exported", ctx.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value,
+        ctx.User.Identity?.Name, ctx.Connection.RemoteIpAddress?.ToString(),
+        $"{count} entries (search: {q ?? "-"}, user: {actor ?? "-"}, from: {from ?? "-"}, to: {to ?? "-"})", ct);
 
     // A leading = + - @ (or tab/CR) makes Excel run the cell as a formula; a ' in front shows it as text.
     static string CsvField(string? value)
@@ -3192,22 +3199,21 @@ app.MapGet("/api/logs/audit/export", async (HttpContext ctx, string? q, string? 
         return $"\"{value.Replace("\"", "\"\"")}\"";
     }
 
-    var csv = new StringBuilder("Time (UTC),Action,User,IP Address,Details\n");
-    foreach (var log in logs)
+    // Written row by row as it's read, so a large audit log never sits in memory whole.
+    return Results.Stream(async body =>
     {
-        csv.Append(CsvField(log.OccurredAt.ToString("O"))).Append(',')
-            .Append(CsvField(log.Action)).Append(',')
-            .Append(CsvField(log.UserName)).Append(',')
-            .Append(CsvField(log.IpAddress)).Append(',')
-            .Append(CsvField(log.Details)).Append('\n');
-    }
-
-    // Taking a copy of the audit log is itself recorded.
-    await audit.LogAsync("AuditLog.Exported", ctx.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value,
-        ctx.User.Identity?.Name, ctx.Connection.RemoteIpAddress?.ToString(),
-        $"{logs.Count} entries (search: {q ?? "-"}, user: {actor ?? "-"}, from: {from ?? "-"}, to: {to ?? "-"})", ct);
-    return Results.File(Encoding.UTF8.GetBytes(csv.ToString()), "text/csv",
-        $"audit-log-{DateTime.UtcNow:yyyyMMdd-HHmmss}.csv");
+        await using var writer = new StreamWriter(body, new UTF8Encoding(false));
+        await writer.WriteAsync("Time (UTC),Action,User,IP Address,Details\n");
+        await foreach (var log in query.OrderByDescending(l => l.OccurredAt).AsAsyncEnumerable().WithCancellation(ct))
+        {
+            await writer.WriteAsync(new StringBuilder()
+                .Append(CsvField(log.OccurredAt.ToString("O"))).Append(',')
+                .Append(CsvField(log.Action)).Append(',')
+                .Append(CsvField(log.UserName)).Append(',')
+                .Append(CsvField(log.IpAddress)).Append(',')
+                .Append(CsvField(log.Details)).Append('\n'));
+        }
+    }, "text/csv", $"audit-log-{DateTime.UtcNow:yyyyMMdd-HHmmss}.csv");
 }).RequireAuthorization("Logs.View", "Logs.Export");
 
 app.MapGet("/playback-segment/{cameraId:guid}/{segmentId:long}", async (

@@ -34,6 +34,10 @@ Avec **Paramètres → Sécurité → Confirmer le mot de passe pour les pages d
 
 Sous **Paramètres → Utilisateurs**, **Déconnecter** à côté d’une personne la déconnecte sur tous les navigateurs. Elle peut se reconnecter ; désactivez le compte pour l’en empêcher.
 
+## Page de démarrage
+
+Sélectionnez **Préférences** dans la barre latérale, ou votre nom en haut de la page, pour choisir la page que vous voyez lorsque vous vous connectez, ou que vous ouvrez LarisVMS alors que vous êtes encore connecté. Il y a deux choix : un pour un navigateur et un pour l’application installée sur l’écran d’accueil d’un téléphone. Un navigateur démarre sur le Tableau de bord et l’application installée sur **Direct**, sur la dernière vue utilisée, jusqu’à ce que vous choisissiez autre chose. Seules les pages que votre rôle peut ouvrir sont proposées.
+
 ## Rôles
 
 Un rôle est un ensemble nommé d’autorisations, géré sous **Paramètres → Rôles**. Chaque rôle a aussi :

@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using LarisVMS.Core.Entities;
 using LarisVMS.Core.Enums;
 using LarisVMS.Core.Interfaces;
@@ -20,7 +22,7 @@ namespace LarisVMS.Infrastructure.Services;
 /// write since individual invalidation needs to know which cameras/nodes a key change affects —
 /// acceptable because settings changes are rare relative to reads.
 /// </summary>
-public class SettingsResolver(ApplicationDbContext db) : ISettingsResolver
+public class SettingsResolver(ApplicationDbContext db, ILogger<SettingsResolver>? logger = null) : ISettingsResolver
 {
     private static readonly ConcurrentDictionary<string, (string? Value, SettingScope? Source)> Cache = new();
 
@@ -100,10 +102,14 @@ public class SettingsResolver(ApplicationDbContext db) : ISettingsResolver
             if (converter.CanConvertFrom(typeof(string)))
                 return (T)converter.ConvertFromString(null, CultureInfo.InvariantCulture, raw)!;
         }
-        catch
+        // Type converters throw several types for a bad value (FormatException, ArgumentException, Exception).
+        catch (Exception)
         {
-            // Malformed stored value — fall through to the caller's default rather than throw from
-            // what call sites treat as a simple config read.
+            // Malformed stored value: the caller's default rather than an exception from what call
+            // sites treat as a simple config read. Logged, since a security switch would otherwise
+            // silently read as its default (usually off) without anyone knowing.
+            (logger ?? NullLogger<SettingsResolver>.Instance).LogWarning("Setting {Key} has a value that isn't a valid {Type}; using {Default} instead.",
+                key, typeof(T).Name, defaultValue);
         }
 
         return defaultValue;

@@ -6,6 +6,8 @@ Ajouter des caméras, la liste des caméras, les flux, les paramètres de l’ap
 
 Utilisez **Caméras → Détecter** pour analyser le réseau local à la recherche d’appareils ONVIF, ou **Caméras → Ajouter** pour saisir l’URL du service de l’appareil (par exemple `http://192.168.1.50/onvif/device_service`) et les identifiants. LarisVMS **sonde** ensuite la caméra : il lit ses fonctionnalités ONVIF et ses flux, et choisit les flux principal et secondaire.
 
+Une caméra sans ONVIF peut être ajoutée par les adresses de ses flux RTSP : sous **Se connecter avec**, choisissez **URL RTSP**, puis saisissez l’**URL du flux principal** (par exemple `rtsp://192.168.1.50:554/stream1`) et, si la caméra en a un, l’**URL du flux secondaire** de plus basse résolution sur la même caméra. Un nom d’utilisateur et un mot de passe écrits dans une adresse (`rtsp://user:password@…`) sont déplacés dans les identifiants chiffrés de la caméra, et l’adresse est enregistrée sans eux. **Tester le flux** demande chaque flux à la caméra depuis le serveur, sans enregistrer, et indique si elle a répondu, si les identifiants ont fonctionné, ainsi que ses codecs vidéo et audio. LarisVMS enregistre le H.264 et le H.265. Une telle caméra enregistre, se relit et fait la détection de mouvement et IA comme les autres, mais le PTZ, les événements de caméra, les étiquettes d’événement, les paramètres de l’appareil, la séparation multicanal, les intégrations de fabricants et l’audio bidirectionnel ONVIF nécessitent ONVIF. Elle porte un badge **RTSP** dans la liste des caméras.
+
 Affectez un **nœud d’enregistrement**, sinon la caméra n’enregistrera pas.
 
 ## La liste des caméras
@@ -18,7 +20,7 @@ Cochez des caméras pour agir sur plusieurs à la fois : **Réaffecter la sélec
 
 ## Nouveau sondage
 
-**Sonder à nouveau** sur la page d’une caméra relit ses fonctionnalités et ses flux. Faites-le après avoir modifié la résolution, le codec ou le micrologiciel de la caméra sur sa propre page web. Les modifications faites dans [Paramètres de l’appareil](#device-settings) déclenchent automatiquement un nouveau sondage. Changer l’URL de l’appareil déclenche automatiquement un nouveau sondage à l’enregistrement. **Paramètres → Paramètres des caméras** peut sonder à nouveau chaque caméra une fois par jour. Les caméras sont sondées une par une, afin que les caméras bon marché ne perdent pas leurs sessions d’enregistrement. Les noms de flux et les indicateurs d’activation sont conservés lors d’un nouveau sondage.
+**Sonder à nouveau** sur la page d’une caméra relit ses fonctionnalités et ses flux. Faites-le après avoir modifié la résolution, le codec ou le micrologiciel de la caméra sur sa propre page web. Les modifications faites dans [Paramètres de l’appareil](#device-settings) déclenchent automatiquement un nouveau sondage. Changer l’URL de l’appareil déclenche automatiquement un nouveau sondage à l’enregistrement. **Paramètres → Paramètres des caméras** peut sonder à nouveau chaque caméra une fois par jour. Les caméras sont sondées une par une, afin que les caméras bon marché ne perdent pas leurs sessions d’enregistrement. Les noms de flux et les indicateurs d’activation sont conservés lors d’un nouveau sondage. Pour une caméra ajoutée par URL RTSP, **Sonder à nouveau** vérifie chaque flux comme **Tester le flux** et met à jour ses codecs ; modifier l’adresse d’un flux sur sa page la vérifie à l’enregistrement.
 
 ## Flux
 

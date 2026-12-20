@@ -56,7 +56,9 @@ public class ExternalLoginModel(SignInManager<ApplicationUser> signInManager, Us
 
     /// <summary>Starts the challenge — posted from Login.cshtml's "Sign in with Microsoft" or
     /// "Sign in with Google" button.</summary>
-    public async Task<IActionResult> OnPostAsync(string provider, string? returnUrl = null)
+    /// <param name="rememberMe">The sign-in page's Remember me box (login.js copies it in): a persistent
+    /// cookie, so a phone's installed app stays signed in after it's closed.</param>
+    public async Task<IActionResult> OnPostAsync(string provider, string? returnUrl = null, bool rememberMe = false)
     {
         returnUrl = Url.IsLocalUrl(returnUrl) ? returnUrl : Url.Content("~/");
         if (!IsKnown(provider) || !await IsSsoEnabledAsync(provider))
@@ -64,7 +66,7 @@ public class ExternalLoginModel(SignInManager<ApplicationUser> signInManager, Us
             ErrorMessage = SsoOffMessage(provider);
             return RedirectToPage("./Login", new { ReturnUrl = returnUrl });
         }
-        var redirectUrl = Url.Page("./ExternalLogin", pageHandler: "Callback", values: new { returnUrl, provider });
+        var redirectUrl = Url.Page("./ExternalLogin", pageHandler: "Callback", values: new { returnUrl, provider, rememberMe });
         var properties = signInManager.ConfigureExternalAuthenticationProperties(provider, redirectUrl);
         return Challenge(properties, provider);
     }
@@ -88,7 +90,7 @@ public class ExternalLoginModel(SignInManager<ApplicationUser> signInManager, Us
         return RedirectToPage("./Login", new { ReturnUrl = returnUrl });
     }
 
-    public async Task<IActionResult> OnGetCallbackAsync(string? returnUrl = null, string? remoteError = null, string? provider = null)
+    public async Task<IActionResult> OnGetCallbackAsync(string? returnUrl = null, string? remoteError = null, string? provider = null, bool rememberMe = false)
     {
         // Only a page of this site: anything else (or a malformed address) goes to the start page.
         returnUrl = Url.IsLocalUrl(returnUrl) ? returnUrl : Url.Content("~/");
@@ -134,7 +136,7 @@ public class ExternalLoginModel(SignInManager<ApplicationUser> signInManager, Us
         // OnSignedIn audit hook, the per-role session-lifetime chain, and every downstream permission
         // check all apply unmodified — the resulting principal is shaped identically either way).
         var signInResult = await signInManager.ExternalLoginSignInAsync(
-            info.LoginProvider, info.ProviderKey, isPersistent: false, bypassTwoFactor: true);
+            info.LoginProvider, info.ProviderKey, isPersistent: rememberMe, bypassTwoFactor: true);
         if (signInResult.Succeeded) return LocalRedirect(returnUrl);
         if (signInResult.IsLockedOut)
         {
@@ -170,7 +172,7 @@ public class ExternalLoginModel(SignInManager<ApplicationUser> signInManager, Us
                 : Loc.T("account.externalLogin.couldNotLinkThisMicrosoft"));
         }
 
-        await signInManager.SignInAsync(user, isPersistent: false);
+        await signInManager.SignInAsync(user, isPersistent: rememberMe);
         return LocalRedirect(returnUrl);
     }
 }

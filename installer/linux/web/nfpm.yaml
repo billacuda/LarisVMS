@@ -9,7 +9,7 @@ release: "1"
 section: video
 priority: optional
 maintainer: ${LARISVMS_MAINTAINER}
-vendor: LarisVMS
+vendor: Billacuda Works
 homepage: https://github.com/billacuda/LarisVMS
 license: Apache-2.0
 description: |-

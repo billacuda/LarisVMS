@@ -34,6 +34,10 @@ Con **Configuración → Seguridad → Confirmar la contraseña en las páginas 
 
 En **Configuración → Usuarios**, **Cerrar sesión** junto a una persona cierra su sesión en todos los navegadores. Puede volver a iniciar sesión; deshabilitá la cuenta para que no pueda entrar.
 
+## Página de inicio
+
+Seleccioná **Preferencias** en la barra lateral, o tu nombre arriba de la página, para elegir la página que ves cuando iniciás sesión, o cuando abrís LarisVMS con la sesión todavía iniciada. Hay dos opciones: una para un navegador y otra para la app instalada en la pantalla de inicio de un celular. Un navegador empieza en el Tablero y la app instalada en **En vivo**, en la última vista que usaste, hasta que elijas otra cosa. Solo se ofrecen las páginas que tu rol puede abrir.
+
 ## Roles
 
 Un rol es un conjunto de permisos con nombre, gestionado en **Configuración → Roles**. Cada rol también tiene:

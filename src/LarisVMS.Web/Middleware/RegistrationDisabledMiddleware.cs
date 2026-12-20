@@ -31,6 +31,7 @@ public class RegistrationDisabledMiddleware(RequestDelegate next)
         "/Identity/Account/Login", "/Identity/Account/Logout", "/Identity/Account/AccessDenied",
         "/Identity/Account/ExternalLogin", "/Identity/Account/ChangePassword",
         "/Identity/Account/LoginWith2fa", "/Identity/Account/TwoFactor", "/Identity/Account/Sessions",
+        "/Identity/Account/Preferences",
         "/Identity/Account/Confirm",
         // The Identity UI's static files.
         "/Identity/lib", "/Identity/css", "/Identity/js",

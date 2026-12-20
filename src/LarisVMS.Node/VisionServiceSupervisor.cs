@@ -497,8 +497,10 @@ public sealed class VisionServiceSupervisor(string nodeInstallDirectory, string 
     {
         try
         {
+            // Trace, not Debug: the Vision Service writes its own vision-*.log, so at Debug these
+            // would only repeat every line of it in the node log.
             while (await reader.ReadLineAsync() is { } line)
-                logger.LogDebug("vision-service ({Stream}): {Line}", streamName, line);
+                logger.LogTrace("vision-service ({Stream}): {Line}", streamName, line);
         }
         catch { /* process exited, stream closed — nothing more to drain */ }
     }

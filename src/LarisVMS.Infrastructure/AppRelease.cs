@@ -13,9 +13,9 @@ namespace LarisVMS.Infrastructure;
 /// </summary>
 public static class AppRelease
 {
-    public const string Version = "0.224.1";
+    public const string Version = "0.225.0";
 
-    public const string Notes = "Fixed: cameras shown as not reporting on the Dashboard (the server rejected their health reports since 0.224.0), saving a camera with no name, and an RTSP address accepted as an ONVIF device service URL.";
+    public const string Notes = "Added: a start page of your choice, for a browser and for the installed phone app, and reference faces re-embedded when the face recognizer changes. Fixed: the installed app asking you to sign in every time, person pages and walked paths lost once the footage aged out, and nightly database statistics upkeep being refused. Security: People changes are limited to the cameras an editor can see.";
 
     /// <summary>Adds this release's AppVersions row unless it's already there. Idempotent.</summary>
     public static async Task EnsureRecordedAsync(ApplicationDbContext db, CancellationToken ct = default)

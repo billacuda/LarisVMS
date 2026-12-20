@@ -65,6 +65,14 @@ internal static class LinuxApply
             return 1;
         }
 
+        // The update folder belongs to the larisvms account. Swapped for a link, everything below
+        // (reading the request, cleaning up the staged files as root) would happen wherever it points.
+        if (!IsRealDirectory(updateDir))
+        {
+            log("ERROR", $"{updateDir} is missing, or is a link rather than a folder; nothing installed.");
+            return 1;
+        }
+
         var requestPath = Path.Combine(updateDir, LinuxUpdateRequest.FileName);
         if (!IsRegularFile(requestPath))
         {
@@ -260,10 +268,22 @@ internal static class LinuxApply
 
     private static void CleanStaged(Service service, string updateDir)
     {
+        // Checked again: the folder could have been swapped for a link while the update ran.
+        if (!IsRealDirectory(updateDir)) return;
         TryDeleteFile(Path.Combine(updateDir, service.Program));
         if (!service.HasVision) return;
         TryDeleteFile(Path.Combine(updateDir, ExecutableName.VisionService));
-        TryDeleteDirectory(Path.Combine(updateDir, BackendsBundle.StagedFolderName));
+        var backends = Path.Combine(updateDir, BackendsBundle.StagedFolderName);
+        // A link is removed itself, never followed into.
+        if (new DirectoryInfo(backends).LinkTarget is not null) TryDeleteFile(backends);
+        else TryDeleteDirectory(backends);
+    }
+
+    /// <summary>A folder that exists and isn't a symbolic link.</summary>
+    internal static bool IsRealDirectory(string path)
+    {
+        var info = new DirectoryInfo(path);
+        return info.Exists && info.LinkTarget is null;
     }
 
     private static bool IsRegularFile(string path)

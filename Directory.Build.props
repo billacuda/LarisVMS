@@ -1,4 +1,11 @@
 <Project>
+  <!-- Publisher details, shown in every exe's and dll's Properties → Details. -->
+  <PropertyGroup>
+    <Company>Billacuda Works</Company>
+    <Authors>Billacuda Works</Authors>
+    <Copyright>Copyright © 2026 Billacuda Works</Copyright>
+    <Product>LarisVMS</Product>
+  </PropertyGroup>
   <!-- Code scanning: a build given -p:SarifDir=<folder> writes each project's compiler and analyzer
        results (SecurityCodeScan included) to <folder>/<project>.sarif. A plain build writes none.
        One file per project, because a relative ErrorLog would land in each project's own folder. -->

@@ -34,6 +34,10 @@ Com **Configurações → Segurança → Confirmar a senha para páginas de admi
 
 Em **Configurações → Usuários**, **Encerrar sessões** ao lado de uma pessoa a desconecta em todos os navegadores. Ela pode entrar de novo; desative a conta para mantê-la fora.
 
+## Página inicial
+
+Selecione **Preferências** na barra lateral, ou o seu nome no topo da página, para escolher a página que você vê ao entrar, ou ao abrir o LarisVMS enquanto ainda está conectado. Há duas opções: uma para um navegador e outra para o app instalado na tela inicial de um celular. Um navegador começa no Painel e o app instalado em **Ao vivo**, na última visualização usada, até que você escolha outra coisa. Só são oferecidas as páginas que a sua função pode abrir.
+
 ## Funções
 
 Uma função é um conjunto nomeado de permissões, gerenciado em **Configurações → Funções**. Cada função também tem:

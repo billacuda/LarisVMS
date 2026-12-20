@@ -1,5 +1,6 @@
 @inject Microsoft.AspNetCore.Mvc.ViewFeatures.IFileVersionProvider FileVersion
 @inject LocaleCatalog LocaleCatalog
+@inject IServiceScopeFactory ScopeFactory
 <!DOCTYPE html>
 <html lang="@LanguageChoices.Lang" dir="@LanguageChoices.Dir" data-bs-theme="light">
 <head>
@@ -20,6 +21,12 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <base href="/" />
+    @if (_start is { } start)
+    {
+        @* The user's start pages, read by start-page.js just below (only on "/"). *@
+        <meta name="larisvms-start" data-browser="@start.Browser.Path" data-app="@start.App.Path" />
+    }
+    <script src="@V("/js/start-page.js")"></script>
     <link rel="stylesheet" href="@V("/lib/bootstrap/dist/css/" + LanguageChoices.BootstrapCss)" />
     <link rel="stylesheet" href="@V("/css/theme.css")" />
     <link rel="stylesheet" href="@V("/css/site.css")" />
@@ -90,6 +97,28 @@
 
 @code {
     [CascadingParameter] private HttpContext? HttpContext { get; set; }
+
+    private (LarisVMS.Web.Services.StartPage.Choice Browser, LarisVMS.Web.Services.StartPage.Choice App)? _start;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Only "/" can redirect, so the lookups are skipped everywhere else.
+        if (HttpContext is { Request.Path.Value: "/" } ctx && ctx.User.Identity?.IsAuthenticated == true)
+        {
+            // Its own scope, so its own DbContext: the Dashboard page initializes while this is still
+            // awaiting, and two queries on the request's shared DbContext at once throw ("A second
+            // operation was started on this context"), which showed the error page on "/".
+            try
+            {
+                await using var scope = ScopeFactory.CreateAsyncScope();
+                _start = await LarisVMS.Web.Services.StartPage.ResolveAsync(ctx.User,
+                    scope.ServiceProvider.GetRequiredService<LarisVMS.Core.Interfaces.IPermissionService>(),
+                    scope.ServiceProvider.GetRequiredService<LarisVMS.Core.Interfaces.IUserPreferenceService>(),
+                    ctx.RequestAborted);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) { /* the Dashboard, then */ }
+        }
+    }
 
     // Same ?v=<hash> cache-buster asp-append-version adds on Razor Pages, so a deploy's CSS/JS
     // reaches browsers instead of a stale cached copy.

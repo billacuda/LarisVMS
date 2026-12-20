@@ -12,13 +12,17 @@ namespace LarisVMS.Web.Services;
 /// Groups faces into people as they arrive, the way Immich does (incremental DBSCAN), then hands
 /// each settled face to face alerts. For each new or improved face with an embedding:
 /// <list type="number">
+///   <item>Another face of the same sighting (the track saved again for a later span) is already on
+///     someone: that person.</item>
 ///   <item>The node already matched it to a named person, and the server agrees (a reference of that
 ///     person is at least as similar as the match threshold, a little looser to allow for the
 ///     node's gallery being older): that person.</item>
 ///   <item>Otherwise the closest person by reference face: a named person at the match threshold,
 ///     an unnamed group within the cluster distance.</item>
 ///   <item>Otherwise the unassigned faces within the cluster distance of it: when it and they reach
-///     Faces.ClusterMinFaces, they become a new unnamed person; if not, it waits unassigned.</item>
+///     Faces.ClusterMinFaces distinct looks (copies of one look count once, FaceGrouping), they join
+///     the person their average look matches, else become a new unnamed person; if not, it waits
+///     unassigned.</item>
 /// </list>
 /// Faces placed by hand or marked "not this person" are never moved. Only a face that reaches the
 /// reference bars (FaceService.ReferenceBars) can become a reference face. Reference faces and
@@ -81,6 +85,9 @@ public sealed class FaceClusteringService(IServiceScopeFactory scopeFactory, Det
 
         var version = await settings.GetRawAsync(FaceSettings.GalleryVersionKey, ct: ct);
         if (!_indexLoaded || version != _indexVersion) await LoadIndexAsync(db, version, ct);
+        if (face.Embedding is not null && face.EmbeddingModel is { } faceModel && !string.Equals(faceModel, _model, StringComparison.Ordinal))
+            await LoadIndexAsync(db, _indexVersion, ct);
+        await FinishRecognizerSwitchAsync(db, settings, faces, ct);
 
         var referencesChanged = false;
         if (face.Embedding is not null && !face.Clustered
@@ -92,15 +99,24 @@ public sealed class FaceClusteringService(IServiceScopeFactory scopeFactory, Det
             var minFaces = Math.Max(2, await settings.GetAsync(FaceSettings.ClusterMinFacesKey, FaceSettings.DefaultClusterMinFaces, ct: ct));
             var embedding = FaceSettings.FromBytes(face.Embedding);
 
-            var assigned = await AssignAsync(faces, face, embedding, observation.NodePersonId, threshold, clusterSimilarity, ct);
-            if (assigned is null)
+            var assigned = await SightingPersonAsync(db, face, ct)
+                ?? await AssignAsync(faces, face, embedding, observation.NodePersonId, threshold, clusterSimilarity, ct);
+            if (assigned is { } direct)
+            {
+                await AdoptCopiesAsync(db, direct, embedding, face.Id, ct);
+            }
+            else
             {
                 var neighbours = _unassigned
                     .Where(u => u.Key != face.Id && FaceSettings.Similarity(embedding, u.Value.Embedding) >= clusterSimilarity)
                     .Select(u => u.Key).ToList();
-                if (neighbours.Count + 1 >= minFaces)
+                var neighbourEmbeddings = neighbours.Select(id => _unassigned[id].Embedding).ToList();
+                if (FaceGrouping.IsEnoughForGroup(embedding, neighbourEmbeddings, minFaces))
                 {
-                    assigned = await NewGroupAsync(db, face, neighbours, ct);
+                    var match = FaceGrouping.GroupMatch(embedding, neighbourEmbeddings, References, IsNamed, threshold, clusterSimilarity);
+                    assigned = match is { } m
+                        ? await AttachGroupAsync(db, face, neighbours, m.PersonId, m.Similarity, ct)
+                        : await NewGroupAsync(db, face, neighbours, ct);
                 }
                 else
                 {
@@ -134,6 +150,9 @@ public sealed class FaceClusteringService(IServiceScopeFactory scopeFactory, Det
             _indexVersion = await settings.GetRawAsync(FaceSettings.GalleryVersionKey, ct: ct);
         }
 
+        // An old face regrouped after a recognizer change: no alert for a sighting long past.
+        if (observation.Replay) return;
+
         // Alerts: who this face is now. Unknown only once the node confirmed it (three looks or the
         // person left) and it isn't a named person.
         var name = face.PersonId is { } pid ? _names.GetValueOrDefault(pid) : null;
@@ -152,28 +171,17 @@ public sealed class FaceClusteringService(IServiceScopeFactory scopeFactory, Det
     private async Task<Guid?> AssignAsync(IFaceService faces, Face face, float[] embedding,
         Guid? nodePersonId, double threshold, double clusterSimilarity, CancellationToken ct)
     {
-        var best = new Dictionary<Guid, float>();
-        foreach (var r in _references)
-        {
-            var s = FaceSettings.Similarity(embedding, r.Embedding);
-            if (!best.TryGetValue(r.PersonId, out var b) || s > b) best[r.PersonId] = s;
-        }
-
         if (nodePersonId is { } nodeId)
         {
             var resolved = await faces.ResolveAsync(nodeId, ct);
-            if (best.TryGetValue(resolved, out var s) && s >= threshold - NodeMatchSlack)
-                return Assign(face, resolved, s);
+            var mine = _references.Where(r => r.PersonId == resolved).Select(r => FaceSettings.Similarity(embedding, r.Embedding)).ToList();
+            if (mine.Count > 0 && mine.Max() >= threshold - NodeMatchSlack)
+                return Assign(face, resolved, mine.Max());
         }
 
-        Guid? chosen = null;
-        var chosenScore = float.MinValue;
-        foreach (var (personId, s) in best)
-        {
-            var bar = _names.GetValueOrDefault(personId) is not null ? threshold : clusterSimilarity;
-            if (s >= bar && s > chosenScore) (chosen, chosenScore) = (personId, s);
-        }
-        return chosen is { } c ? Assign(face, c, chosenScore) : null;
+        return FaceGrouping.BestPerson(embedding, References, IsNamed, threshold, clusterSimilarity) is { } best
+            ? Assign(face, best.PersonId, best.Similarity)
+            : null;
 
         static Guid Assign(Face face, Guid personId, float score)
         {
@@ -182,6 +190,68 @@ public sealed class FaceClusteringService(IServiceScopeFactory scopeFactory, Det
             face.MatchScore = score;
             return personId;
         }
+    }
+
+    private IEnumerable<(Guid PersonId, float[] Embedding)> References => _references.Select(r => (r.PersonId, r.Embedding));
+
+    private bool IsNamed(Guid personId) => _names.GetValueOrDefault(personId) is not null;
+
+    /// <summary>The person another face of the same sighting is already on (the same track, saved
+    /// again for a later span), or null. Placed by hand beats grouped automatically. The face follows
+    /// it, so one walk past a camera stays one person.</summary>
+    private static async Task<Guid?> SightingPersonAsync(ApplicationDbContext db, Face face, CancellationToken ct)
+    {
+        if (face.DetectedObjectId is not { } objectId) return null;
+        var track = await db.DetectedObjects.AsNoTracking().Where(o => o.Id == objectId)
+            .Select(o => new { o.TrackId, o.FirstSeenUtc }).FirstOrDefaultAsync(ct);
+        if (track is null) return null;
+        var from = track.FirstSeenUtc.AddSeconds(-SightingFirstSeenSlackSeconds);
+        var to = track.FirstSeenUtc.AddSeconds(SightingFirstSeenSlackSeconds);
+        var sibling = await db.Faces.AsNoTracking()
+            .Where(f => f.Id != face.Id && f.CameraId == face.CameraId && f.PersonId != null
+                && (f.AssignedBy == FaceAssignment.Auto || f.AssignedBy == FaceAssignment.Manual)
+                && f.DetectedObject != null && f.DetectedObject.TrackId == track.TrackId
+                && f.DetectedObject.FirstSeenUtc >= from && f.DetectedObject.FirstSeenUtc <= to)
+            .OrderByDescending(f => f.AssignedBy == FaceAssignment.Manual).ThenByDescending(f => f.Id)
+            .Select(f => new { f.PersonId, f.MatchScore }).FirstOrDefaultAsync(ct);
+        if (sibling?.PersonId is not { } personId) return null;
+        face.PersonId = personId;
+        face.AssignedBy = FaceAssignment.Auto;
+        face.MatchScore = sibling.MatchScore;
+        return personId;
+    }
+
+    /// <summary>Track ids are reused, so a sighting is its camera, track id, and first-seen time;
+    /// spans of one track can round that time a little differently.</summary>
+    private const int SightingFirstSeenSlackSeconds = 2;
+
+    /// <summary>Copies of this face (the same look, saved for other spans of the track) that were
+    /// waiting unassigned go to the same person.</summary>
+    private async Task AdoptCopiesAsync(ApplicationDbContext db, Guid personId, float[] embedding, long faceId, CancellationToken ct)
+    {
+        var copies = _unassigned
+            .Where(u => u.Key != faceId && FaceSettings.Similarity(embedding, u.Value.Embedding) >= FaceReferenceSelector.CopySimilarity)
+            .Select(u => u.Key).ToList();
+        if (copies.Count == 0) return;
+        await db.Faces.Where(f => copies.Contains(f.Id) && f.PersonId == null && f.AssignedBy != FaceAssignment.Rejected)
+            .ExecuteUpdateAsync(s => s.SetProperty(f => f.PersonId, personId).SetProperty(f => f.AssignedBy, FaceAssignment.Auto), ct);
+        foreach (var id in copies) _unassigned.Remove(id);
+    }
+
+    /// <summary>Step 3, when the would-be group's average look matches someone already: the face and
+    /// its neighbours join that person instead of becoming a new one.</summary>
+    private async Task<Guid> AttachGroupAsync(ApplicationDbContext db, Face face, List<long> neighbours, Guid personId, float score,
+        CancellationToken ct)
+    {
+        face.PersonId = personId;
+        face.AssignedBy = FaceAssignment.Auto;
+        face.MatchScore = score;
+        await db.Faces.Where(f => neighbours.Contains(f.Id) && f.PersonId == null && f.AssignedBy != FaceAssignment.Rejected)
+            .ExecuteUpdateAsync(s => s.SetProperty(f => f.PersonId, personId).SetProperty(f => f.AssignedBy, FaceAssignment.Auto), ct);
+        foreach (var id in neighbours) _unassigned.Remove(id);
+        logger.LogInformation("{Count} similar faces matched person {PersonId} together ({Similarity:0.00}).",
+            neighbours.Count + 1, personId, score);
+        return personId;
     }
 
     /// <summary>Step 3: enough similar unassigned faces become a new unnamed person.</summary>
@@ -218,6 +288,49 @@ public sealed class FaceClusteringService(IServiceScopeFactory scopeFactory, Det
         _references.AddRange(refreshed.Select(e => new Reference(personId, FaceSettings.FromBytes(e))));
         return true;
     }
+
+    /// <summary>The recognizer people were last switched over to (Faces.ActiveEmbeddingModel); read
+    /// once, then kept up to date here.</summary>
+    private string? _switchedModel;
+
+    /// <summary>
+    /// The nodes switched recognizers: the active model (which follows the newest face) isn't the
+    /// one people were last switched over to. Recorded in a setting, so a server restart between the
+    /// switch and the first new face doesn't hide it. Every person's reference faces and centroid are
+    /// rebuilt for the new model (FaceReembedService has usually re-embedded their references
+    /// already), the gallery version bumps so the nodes fetch the new model's gallery, and
+    /// RecognizerSwitched has the ungrouped faces recognized again. Nothing to do on a first run with
+    /// no faces from another model.
+    /// </summary>
+    private async Task FinishRecognizerSwitchAsync(ApplicationDbContext db, ISettingsResolver settings, IFaceService faces,
+        CancellationToken ct)
+    {
+        if (_model is null) return;
+        _switchedModel ??= await settings.GetRawAsync(FaceSettings.ActiveEmbeddingModelKey, ct: ct) ?? "";
+        if (string.Equals(_switchedModel, _model, StringComparison.Ordinal)) return;
+
+        var previous = _switchedModel;
+        var model = _model;
+        await settings.SetGlobalAsync(FaceSettings.ActiveEmbeddingModelKey, model, ct: ct);
+        _switchedModel = model;
+        if (previous.Length == 0
+            && !await db.Faces.AnyAsync(f => f.EmbeddingModel != null && f.EmbeddingModel != model, ct)
+            && !await db.PersonReferenceFaces.AnyAsync(r => r.EmbeddingModel != model, ct))
+            return;
+
+        var bars = await FaceService.ReferenceBarsAsync(settings, ct);
+        var people = await db.People.AsNoTracking().Select(p => p.Id).ToListAsync(ct);
+        foreach (var personId in people) await FaceService.RebuildReferencesAsync(db, personId, bars, ct);
+        await faces.BumpGalleryVersionAsync(ct);
+        await LoadIndexAsync(db, await settings.GetRawAsync(FaceSettings.GalleryVersionKey, ct: ct), ct);
+        logger.LogInformation("Face recognizer switched from {Previous} to {Model}: reference faces rebuilt for {People} people.",
+            previous.Length == 0 ? "an earlier model" : previous, _model, people.Count);
+        RecognizerSwitched?.Invoke();
+    }
+
+    /// <summary>Raised once the server has switched to a new recognizer, so FaceReembedService can
+    /// recognize the ungrouped faces again with it.</summary>
+    public event Action? RecognizerSwitched;
 
     private async Task LoadIndexAsync(ApplicationDbContext db, string? version, CancellationToken ct)
     {

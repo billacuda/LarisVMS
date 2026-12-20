@@ -4,7 +4,7 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:fw="http://wixtoolset.org/schemas/v4/wxs/firewall"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
-  <Package Name="LarisVMS Proxy" Manufacturer="LarisVMS" Version="$(var.ProductVersion)"
+  <Package Name="LarisVMS Proxy" Manufacturer="Billacuda Works" Version="$(var.ProductVersion)"
            UpgradeCode="18C4C281-5D3B-4CDC-8C76-01AE2E782A89" Scope="perMachine" Compressed="yes" InstallerVersion="500">
     <SummaryInformation Description="!(loc.ProxySummary)" />
     <MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallInitialize"

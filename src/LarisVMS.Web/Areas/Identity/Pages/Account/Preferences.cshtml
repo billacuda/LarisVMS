@@ -1,0 +1,42 @@
+@page
+@model LarisVMS.Web.Areas.Identity.Pages.Account.PreferencesModel
+@{
+    ViewData["Title"] = L["account.preferences.title"].Value;
+}
+<div class="row justify-content-center">
+    <div class="col-lg-6">
+        <h1 class="h3 mb-3">@L["account.preferences.title"]</h1>
+
+        @if (Model.Message is not null)
+        {
+            <div class="alert alert-success" role="status">@Model.Message</div>
+        }
+
+        <form method="post">
+            <h2 class="h5">@L["account.preferences.startPage"]</h2>
+            <p class="text-muted small">@L["account.preferences.startPageIntro"]</p>
+            <div class="mb-3">
+                <label class="form-label" for="BrowserStart">@L["account.preferences.inBrowser"]</label>
+                <select class="form-select" id="BrowserStart" name="BrowserStart">
+                    @foreach (var c in Model.Choices)
+                    {
+                        <option value="@c.Key" selected="@(c.Key == Model.BrowserStart)">@L[c.LabelKey]@(c == Model.BrowserDefault ? " " + L["account.preferences.default"].Value : "")</option>
+                    }
+                </select>
+            </div>
+            <div class="mb-3">
+                <label class="form-label" for="AppStart">@L["account.preferences.inApp"]</label>
+                <select class="form-select" id="AppStart" name="AppStart">
+                    @foreach (var c in Model.Choices)
+                    {
+                        <option value="@c.Key" selected="@(c.Key == Model.AppStart)">@L[c.LabelKey]@(c == Model.AppDefault ? " " + L["account.preferences.default"].Value : "")</option>
+                    }
+                </select>
+                <div class="form-text">@L["account.preferences.inAppHelp"]</div>
+            </div>
+            <button type="submit" class="btn btn-primary">@L["common.save"]</button>
+        </form>
+
+        <partial name="_AccountLinks" model="@("preferences")" />
+    </div>
+</div>

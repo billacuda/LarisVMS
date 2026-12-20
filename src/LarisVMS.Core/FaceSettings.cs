@@ -27,6 +27,9 @@ public static class FaceSettings
     public const string SnapshotNamesKey = "Snapshots.ShowFaceNames";
     /// <summary>Changes whenever a named person or their reference faces change; nodes compare it.</summary>
     public const string GalleryVersionKey = "Faces.GalleryVersion";
+    /// <summary>The recognizer (embedding model name) the server last switched people over to, so a
+    /// switch is noticed even when the server restarted in between.</summary>
+    public const string ActiveEmbeddingModelKey = "Faces.ActiveEmbeddingModel";
 
     /// <summary>YuNet scores the back or top of a head 0.5-0.8 and a face it can see 0.8-0.95, so
     /// the bar sits between them. Saved faces under the global value are also never reference faces

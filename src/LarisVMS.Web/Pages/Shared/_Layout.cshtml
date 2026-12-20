@@ -82,6 +82,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     @* PWA: manifest (Program.cs /manifest.webmanifest) + icons make the site installable on phones. *@
     <link rel="manifest" href="/manifest.webmanifest" />
+    @* Marks the visit as started, so "/" later doesn't jump to the start page (see the file). *@
+    <script src="~/js/start-page.js" asp-append-version="true"></script>
     <meta name="theme-color" content="#f3f2f2" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#15171c" media="(prefers-color-scheme: dark)" />
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
@@ -224,6 +226,7 @@
                 @if (isAuthenticated)
                 {
                     <a class="lv-navitem@(IsActive("/Notifications") ? " active" : "")" href="/Notifications" aria-current="@(IsActive("/Notifications") ? "page" : null)"><span aria-hidden="true">🔔</span> @L["nav.notifications"]</a>
+                    <a class="lv-navitem@(IsActive("/Identity/Account/Preferences") ? " active" : "")" href="/Identity/Account/Preferences" aria-current="@(IsActive("/Identity/Account/Preferences") ? "page" : null)"><span aria-hidden="true">🪪</span> @L["nav.preferences"]</a>
                     <a class="lv-navitem@(IsActive("/Help") ? " active" : "")" href="/Help" aria-current="@(IsActive("/Help") ? "page" : null)"><span aria-hidden="true">❓</span> @L["nav.help"]</a>
                 }
             </nav>

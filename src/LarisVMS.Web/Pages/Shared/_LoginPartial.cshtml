@@ -7,7 +7,10 @@
 @if (SignInManager.IsSignedIn(User))
 {
     <a class="btn btn-link btn-sm p-0 text-decoration-none" href="/Notifications" title="@L["layout.myNotifications"]" aria-label="@L["layout.myNotifications"]">🔔</a>
-    <span class="text-muted small d-none d-sm-inline text-truncate lv-username" title="@User.Identity?.Name">@User.Identity?.Name</span>
+    @* Always shown: the name beside it is hidden on narrow screens. *@
+    <a class="btn btn-link btn-sm p-0 text-decoration-none d-sm-none" href="/Identity/Account/Preferences" title="@L["layout.accountSettingsFor", new { user = User.Identity?.Name }]" aria-label="@L["layout.accountSettingsFor", new { user = User.Identity?.Name }]">🪪</a>
+    <a class="text-muted small d-none d-sm-inline text-truncate lv-username text-decoration-none" href="/Identity/Account/Preferences"
+       title="@L["layout.accountSettingsFor", new { user = User.Identity?.Name }]">@User.Identity?.Name</a>
     <form asp-area="Identity" asp-page="/Account/Logout" asp-route-returnUrl="@Url.Page("/Index", new { area = "" })" method="post" class="d-inline">
         <button type="submit" class="btn btn-link btn-sm p-0">@L["layout.logout"]</button>
     </form>

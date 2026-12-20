@@ -30,7 +30,10 @@ public class FaceService(ApplicationDbContext db, ISettingsResolver settings, IA
 
         return people
             // A viewer limited to some cameras sees only people seen on them (or enrolled named people).
-            .Where(p => stats.ContainsKey(p.Id) || ((cameraIds is null || p.Name is not null) && p.References > 0))
+            // Someone who sees every camera also sees a named person whose faces all aged out, so they
+            // can be merged or deleted rather than lingering unseen in alert rules.
+            .Where(p => stats.ContainsKey(p.Id) || ((cameraIds is null || p.Name is not null) && p.References > 0)
+                || (cameraIds is null && p.Name is not null))
             .Select(p => stats.TryGetValue(p.Id, out var s)
                 ? new PersonSummaryDto(p.Id, p.Name, p.IsHidden, s.Count, p.CoverFaceId, Utc(s.First), Utc(s.Last), p.References)
                 : new PersonSummaryDto(p.Id, p.Name, p.IsHidden, 0, p.CoverFaceId, null, null, p.References))
@@ -101,19 +104,36 @@ public class FaceService(ApplicationDbContext db, ISettingsResolver settings, IA
         if (cameraIds is not null) faces = faces.Where(f => cameraIds.Contains(f.CameraId));
         if (fromUtc is { } from) faces = faces.Where(f => f.AtUtc >= from);
         if (toUtc is { } to) faces = faces.Where(f => f.AtUtc < to);
+        // One face per pass, so a person's faces are a modest list.
+        var kept = await faces.Select(f => new { f.CameraId, f.AtUtc }).ToListAsync(ct);
 
-        var total = await faces.CountAsync(ct);
-        if (total == 0) return new PersonStatsDto(0, null, null, [], []);
-        var first = await faces.MinAsync(f => f.AtUtc, ct);
-        var last = await faces.MaxAsync(f => f.AtUtc, ct);
-        var perCamera = await faces.GroupBy(f => f.CameraId).Select(g => new { CameraId = g.Key, Count = g.Count() }).ToListAsync(ct);
-        var times = await faces.OrderByDescending(f => f.AtUtc).Take(20000).Select(f => f.AtUtc).ToListAsync(ct);
+        // The activity history outlasts the footage: an hour/camera it counts more appearances for than
+        // the faces still kept (they aged out with the footage) adds the difference, at the hour's middle.
+        // It never counts fewer than were seen (the rollup only grows), so nothing is counted twice.
+        var history = db.PersonActivityHourly.AsNoTracking().Where(r => r.PersonId == personId);
+        if (cameraIds is not null) history = history.Where(r => cameraIds.Contains(r.CameraId));
+        if (fromUtc is { } hFrom) { var floor = ActivityRollupService.FloorHour(hFrom); history = history.Where(r => r.HourUtc >= floor); }
+        if (toUtc is { } hTo) history = history.Where(r => r.HourUtc < hTo);
+        var hours = await history.Select(r => new { r.CameraId, r.HourUtc, r.Count }).ToListAsync(ct);
 
+        var keptPerHour = kept.GroupBy(f => (f.CameraId, Hour: ActivityRollupService.FloorHour(Utc(f.AtUtc))))
+            .ToDictionary(g => g.Key, g => g.Count());
+        var appearances = kept.Select(f => (f.CameraId, AtUtc: Utc(f.AtUtc))).ToList();
+        foreach (var h in hours)
+        {
+            var hour = Utc(h.HourUtc);
+            var missing = h.Count - keptPerHour.GetValueOrDefault((h.CameraId, hour));
+            for (var i = 0; i < missing; i++) appearances.Add((h.CameraId, hour.AddMinutes(30)));
+        }
+        if (appearances.Count == 0) return new PersonStatsDto(0, null, null, [], []);
+
+        var perCamera = appearances.GroupBy(a => a.CameraId).Select(g => (CameraId: g.Key, Count: g.Count())).ToList();
         var names = await CameraNamesAsync(perCamera.Select(c => c.CameraId), ct);
         var cameras = perCamera
             .Select(c => new PersonCameraCount(c.CameraId, names.GetValueOrDefault(c.CameraId, ""), c.Count))
             .OrderByDescending(c => c.Count).ToList();
-        return new PersonStatsDto(total, Utc(first), Utc(last), cameras, [.. times.Select(Utc)]);
+        var times = appearances.Select(a => a.AtUtc).OrderByDescending(t => t).Take(20000).ToList();
+        return new PersonStatsDto(appearances.Count, appearances.Min(a => a.AtUtc), appearances.Max(a => a.AtUtc), cameras, times, kept.Count);
     }
 
     public async Task<(byte[] Image, Guid CameraId)?> GetFaceThumbnailAsync(long faceId, CancellationToken ct = default)
@@ -189,13 +209,14 @@ public class FaceService(ApplicationDbContext db, ISettingsResolver settings, IA
 
     // ── Changing ────────────────────────────────────────────────────────────
 
-    public async Task RenameAsync(Guid personId, string? name, string user, CancellationToken ct = default)
+    public async Task RenameAsync(Guid personId, string? name, FaceActor actor, CancellationToken ct = default)
     {
         personId = await ResolveAsync(personId, ct);
         var person = await db.People.FirstOrDefaultAsync(p => p.Id == personId, ct) ?? throw new KeyNotFoundException();
-        name = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
-        if (name is { Length: > 100 }) name = name[..100];
+        await EnsurePersonInScopeAsync(personId, actor, ct);
+        name = CleanName(name);
         if (person.Name == name) return;
+        if (name is not null && await NamedAsync(name, personId, ct) is not null) throw new PersonNameTakenException(name);
 
         var wasNamed = person.Name is not null;
         var old = person.Name;
@@ -205,8 +226,9 @@ public class FaceService(ApplicationDbContext db, ISettingsResolver settings, IA
 
         if (name is null)
         {
-            // No longer a named person: their per-person activity goes.
+            // No longer a named person: their per-person activity and paths go.
             await db.PersonActivityHourly.Where(r => r.PersonId == personId).ExecuteDeleteAsync(ct);
+            await db.PersonPaths.Where(r => r.PersonId == personId).ExecuteDeleteAsync(ct);
         }
         else if (!wasNamed)
         {
@@ -214,27 +236,45 @@ public class FaceService(ApplicationDbContext db, ISettingsResolver settings, IA
             await MarkHeatDirtyAsync(db.Faces.Where(f => f.PersonId == personId), ct);
         }
         await BumpGalleryVersionAsync(ct);
-        await audit.LogAsync("PersonRenamed", null, user, null, $"Person {personId}: \"{old}\" → \"{name}\"", ct);
+        await LogAsync(actor, "PersonRenamed", $"Person {personId}: \"{old}\" → \"{name}\"", ct);
     }
 
-    public async Task SetHiddenAsync(Guid personId, bool hidden, string user, CancellationToken ct = default)
+    private static string? CleanName(string? name)
+    {
+        name = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+        return name is { Length: > 100 } ? name[..100].TrimEnd() : name;
+    }
+
+    /// <summary>The other person who already has this name (ignoring case), or null. Names are unique,
+    /// so a name always means one person (alert rules and the gallery go by person).</summary>
+    private async Task<Guid?> NamedAsync(string name, Guid? exceptPersonId, CancellationToken ct)
+    {
+        var lower = name.ToLower();
+        return await db.People.AsNoTracking()
+            .Where(p => p.Name != null && p.Name.ToLower() == lower && p.Id != exceptPersonId)
+            .Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct);
+    }
+
+    public async Task SetHiddenAsync(Guid personId, bool hidden, FaceActor actor, CancellationToken ct = default)
     {
         personId = await ResolveAsync(personId, ct);
+        await EnsurePersonInScopeAsync(personId, actor, ct);
         var updated = await db.People.Where(p => p.Id == personId)
             .ExecuteUpdateAsync(s => s.SetProperty(p => p.IsHidden, hidden).SetProperty(p => p.UpdatedAt, DateTime.UtcNow), ct);
         if (updated == 0) throw new KeyNotFoundException();
-        await audit.LogAsync(hidden ? "PersonHidden" : "PersonShown", null, user, null, $"Person {personId}", ct);
+        await LogAsync(actor, hidden ? "PersonHidden" : "PersonShown", $"Person {personId}", ct);
     }
 
-    public async Task SetCoverAsync(Guid personId, long faceId, string user, CancellationToken ct = default)
+    public async Task SetCoverAsync(Guid personId, long faceId, FaceActor actor, CancellationToken ct = default)
     {
         personId = await ResolveAsync(personId, ct);
         if (!await db.Faces.AnyAsync(f => f.Id == faceId && f.PersonId == personId, ct)) throw new KeyNotFoundException();
+        await EnsurePersonInScopeAsync(personId, actor, ct);
         await db.People.Where(p => p.Id == personId).ExecuteUpdateAsync(s => s.SetProperty(p => p.CoverFaceId, faceId), ct);
-        await audit.LogAsync("PersonCoverChanged", null, user, null, $"Person {personId}: cover photo set to face {faceId}", ct);
+        await LogAsync(actor, "PersonCoverChanged", $"Person {personId}: cover photo set to face {faceId}", ct);
     }
 
-    public async Task MergeAsync(Guid keepId, IReadOnlyCollection<Guid> mergeIds, string user, CancellationToken ct = default)
+    public async Task MergeAsync(Guid keepId, IReadOnlyCollection<Guid> mergeIds, FaceActor actor, CancellationToken ct = default)
     {
         keepId = await ResolveAsync(keepId, ct);
         var resolved = new HashSet<Guid>();
@@ -246,6 +286,8 @@ public class FaceService(ApplicationDbContext db, ISettingsResolver settings, IA
         var merged = await db.People.Where(p => resolved.Contains(p.Id)).ToListAsync(ct);
         if (merged.Count == 0) return;
         var ids = merged.Select(p => p.Id).ToList();
+        await EnsurePersonInScopeAsync(keepId, actor, ct);
+        foreach (var id in ids) await EnsurePersonInScopeAsync(id, actor, ct);
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
@@ -264,6 +306,8 @@ public class FaceService(ApplicationDbContext db, ISettingsResolver settings, IA
             if (rulesWithKeep.Add(row.AlertRuleId)) db.AlertRulePeople.Add(new AlertRulePerson { AlertRuleId = row.AlertRuleId, PersonId = keepId });
         }
 
+        // Their kept paths, older than the footage too, go with them.
+        await db.PersonPaths.Where(p => ids.Contains(p.PersonId)).ExecuteUpdateAsync(u => u.SetProperty(p => p.PersonId, keepId), ct);
         // Activity history: added together hour by hour, so history older than the footage carries over.
         var heat = await db.PersonActivityHourly.Where(r => ids.Contains(r.PersonId) || r.PersonId == keepId).ToListAsync(ct);
         foreach (var group in heat.GroupBy(r => (r.CameraId, r.HourUtc)))
@@ -291,31 +335,39 @@ public class FaceService(ApplicationDbContext db, ISettingsResolver settings, IA
         foreach (var id in ids)
             db.PersonMergeRedirects.Add(new PersonMergeRedirect { OldPersonId = id, NewPersonId = keepId });
 
-        keep.Name ??= merged.Select(p => p.Name).FirstOrDefault(n => n is not null);
+        var inheritedName = keep.Name is null ? merged.Select(p => p.Name).FirstOrDefault(n => n is not null) : null;
         keep.IsMerged = true;
         keep.UpdatedAt = DateTime.UtcNow;
         db.People.RemoveRange(merged);
         await db.SaveChangesAsync(ct);
+        // Names are unique: the kept person takes a merged one's name only once that one is gone.
+        if (inheritedName is not null)
+        {
+            keep.Name = inheritedName;
+            await db.SaveChangesAsync(ct);
+        }
         await tx.CommitAsync(ct);
 
         await RebuildReferencesAsync(keepId, ct);
         if (keep.Name is not null) await MarkHeatDirtyAsync(db.Faces.Where(f => f.PersonId == keepId), ct);
         await BumpGalleryVersionAsync(ct);
-        await audit.LogAsync("PeopleMerged", null, user, null,
+        await LogAsync(actor, "PeopleMerged",
             $"Merged {string.Join(", ", merged.Select(p => $"{p.Name ?? "unnamed"} ({p.Id})"))} into {keep.Name ?? "unnamed"} ({keepId})", ct);
     }
 
-    public async Task<Guid> MoveFacesAsync(IReadOnlyCollection<long> faceIds, Guid? targetPersonId, string user, CancellationToken ct = default)
+    public async Task<Guid> MoveFacesAsync(IReadOnlyCollection<long> faceIds, Guid? targetPersonId, FaceActor actor, CancellationToken ct = default)
     {
+        await EnsureFacesInScopeAsync(faceIds, actor, ct);
         Guid target;
         if (targetPersonId is { } t)
         {
             target = await ResolveAsync(t, ct);
             if (!await db.People.AnyAsync(p => p.Id == target, ct)) throw new KeyNotFoundException();
+            await EnsurePersonInScopeAsync(target, actor, ct);
         }
         else
         {
-            var person = new Person { Id = Guid.NewGuid(), CreatedBy = user };
+            var person = new Person { Id = Guid.NewGuid(), CreatedBy = actor.UserName };
             db.People.Add(person);
             await db.SaveChangesAsync(ct);
             target = person.Id;
@@ -334,12 +386,13 @@ public class FaceService(ApplicationDbContext db, ISettingsResolver settings, IA
         foreach (var pid in affected) await RebuildReferencesAsync(pid, ct);
         await MarkHeatDirtyAsync(db.Faces.Where(f => faceIds.Contains(f.Id)), ct);
         await BumpGalleryVersionAsync(ct);
-        await audit.LogAsync("FacesMoved", null, user, null, $"{faces.Count} face(s) moved to person {target}", ct);
+        await LogAsync(actor, "FacesMoved", $"{faces.Count} face(s) moved to person {target}", ct);
         return target;
     }
 
-    public async Task RejectFacesAsync(IReadOnlyCollection<long> faceIds, string user, CancellationToken ct = default)
+    public async Task RejectFacesAsync(IReadOnlyCollection<long> faceIds, FaceActor actor, CancellationToken ct = default)
     {
+        await EnsureFacesInScopeAsync(faceIds, actor, ct);
         var faces = await db.Faces.Where(f => faceIds.Contains(f.Id)).ToListAsync(ct);
         var affected = faces.Where(f => f.PersonId is not null).Select(f => f.PersonId!.Value).ToHashSet();
         foreach (var f in faces)
@@ -352,45 +405,54 @@ public class FaceService(ApplicationDbContext db, ISettingsResolver settings, IA
         foreach (var pid in affected) await RebuildReferencesAsync(pid, ct);
         await MarkHeatDirtyAsync(db.Faces.Where(f => faceIds.Contains(f.Id)), ct);
         await BumpGalleryVersionAsync(ct);
-        await audit.LogAsync("FacesRejected", null, user, null, $"{faces.Count} face(s) marked not this person", ct);
+        await LogAsync(actor, "FacesRejected", $"{faces.Count} face(s) marked not this person", ct);
     }
 
-    public async Task DeleteAsync(Guid personId, string user, CancellationToken ct = default)
+    public async Task DeleteAsync(Guid personId, FaceActor actor, CancellationToken ct = default)
     {
         personId = await ResolveAsync(personId, ct);
         var person = await db.People.AsNoTracking().FirstOrDefaultAsync(p => p.Id == personId, ct) ?? throw new KeyNotFoundException();
+        await EnsurePersonInScopeAsync(personId, actor, ct);
         await db.Faces.Where(f => f.PersonId == personId).ExecuteDeleteAsync(ct);
         await db.PersonActivityHourly.Where(r => r.PersonId == personId).ExecuteDeleteAsync(ct);
+        await db.PersonPaths.Where(p => p.PersonId == personId).ExecuteDeleteAsync(ct);
         await db.PersonMergeRedirects.Where(r => r.NewPersonId == personId).ExecuteDeleteAsync(ct);
         // Reference faces and alert-rule links cascade.
         await db.People.Where(p => p.Id == personId).ExecuteDeleteAsync(ct);
         await BumpGalleryVersionAsync(ct);
-        await audit.LogAsync("PersonDeleted", null, user, null, $"Person {person.Name ?? "unnamed"} ({personId}) and all their faces", ct);
+        await LogAsync(actor, "PersonDeleted", $"Person {person.Name ?? "unnamed"} ({personId}) and all their faces", ct);
     }
 
     // ── Unclear faces ───────────────────────────────────────────────────────
 
     /// <summary>What <see cref="RemoveUnclearFacesAsync"/> deletes: saved faces the detector barely
     /// saw (under the global Faces.Confidence: the back or top of a head, even one placed by hand),
-    /// and faces below Faces.MinClarity except ones placed by hand and any person's chosen picture.</summary>
-    private IQueryable<Face> UnclearFaces(ReferenceBars bars) =>
-        db.Faces.Where(f => f.DetectorScore < bars.MinDetectorScore - 1e-9
+    /// and faces below Faces.MinClarity except ones placed by hand and any person's chosen picture.
+    /// Limited to <paramref name="cameraIds"/> when given.</summary>
+    private IQueryable<Face> UnclearFaces(ReferenceBars bars, IReadOnlyCollection<Guid>? cameraIds)
+    {
+        var unclear = db.Faces.Where(f => f.DetectorScore < bars.MinDetectorScore - 1e-9
             || (f.Quality < bars.MinQuality - 1e-9
                 && f.AssignedBy != FaceAssignment.Manual
                 && !db.People.Any(p => p.CoverFaceId == f.Id)));
+        return cameraIds is null ? unclear : unclear.Where(f => cameraIds.Contains(f.CameraId));
+    }
 
-    public async Task<int> CountUnclearFacesAsync(CancellationToken ct = default) =>
-        await UnclearFaces(await ReferenceBarsAsync(settings, ct)).CountAsync(ct);
+    public async Task<int> CountUnclearFacesAsync(IReadOnlyCollection<Guid>? cameraIds = null, CancellationToken ct = default) =>
+        await UnclearFaces(await ReferenceBarsAsync(settings, ct), cameraIds).CountAsync(ct);
 
-    public async Task<int> RemoveUnclearFacesAsync(string user, CancellationToken ct = default)
+    public async Task<int> RemoveUnclearFacesAsync(FaceActor actor, CancellationToken ct = default)
     {
         var bars = await ReferenceBarsAsync(settings, ct);
         var min = bars.MinQuality;
-        var unclear = UnclearFaces(bars);
+        var unclear = UnclearFaces(bars, actor.CameraIds);
         // Reference faces copied from a face below the bar go too (rebuilding would otherwise keep
-        // them as "aged out"); ones from uploaded photos (no source face) always stay.
-        var unclearReferences = db.PersonReferenceFaces.Where(r => r.SourceFaceId != null
-            && (r.Quality < min - 1e-9 || unclear.Any(f => f.Id == r.SourceFaceId)));
+        // them as "aged out"); ones from uploaded photos (no source face) always stay. An editor
+        // limited to some cameras only removes references copied from faces on those cameras.
+        var unclearReferences = actor.CameraIds is null
+            ? db.PersonReferenceFaces.Where(r => r.SourceFaceId != null
+                && (r.Quality < min - 1e-9 || unclear.Any(f => f.Id == r.SourceFaceId)))
+            : db.PersonReferenceFaces.Where(r => r.SourceFaceId != null && unclear.Any(f => f.Id == r.SourceFaceId));
 
         var affected = (await unclear.Where(f => f.PersonId != null).Select(f => f.PersonId!.Value).Distinct().ToListAsync(ct))
             .Concat(await unclearReferences.Select(r => r.PersonId).Distinct().ToListAsync(ct))
@@ -402,33 +464,43 @@ public class FaceService(ApplicationDbContext db, ISettingsResolver settings, IA
         // back to their best face.
         var minDetector = bars.MinDetectorScore - 1e-9;
         await db.People.Where(p => p.CoverFaceId != null
-                && db.Faces.Any(f => f.Id == p.CoverFaceId && f.DetectorScore < minDetector))
+                && unclear.Any(f => f.Id == p.CoverFaceId && f.DetectorScore < minDetector))
             .ExecuteUpdateAsync(s => s.SetProperty(p => p.CoverFaceId, (long?)null), ct);
         var removed = await unclear.ExecuteDeleteAsync(ct);
 
         // Also deletes an unnamed person left with nothing.
         foreach (var pid in affected) await RebuildReferencesAsync(pid, ct);
         await BumpGalleryVersionAsync(ct);
-        await audit.LogAsync("UnclearFacesRemoved", null, user, null,
+        await LogAsync(actor, "UnclearFacesRemoved",
             $"{removed} face(s) below {min:P0} clarity or {bars.MinDetectorScore:0.##} detection confidence removed", ct);
         return removed;
     }
 
-    public async Task<Guid> EnrollAsync(Guid? personId, string? name, IReadOnlyList<EnrollFaceItem> faces, string user, CancellationToken ct = default)
+    public async Task<Guid> EnrollAsync(Guid? personId, string? name, IReadOnlyList<EnrollFaceItem> faces, FaceActor actor, CancellationToken ct = default)
     {
         if (faces.Count == 0) throw new ArgumentException("No face to enroll.", nameof(faces));
         Person person;
+        var cleanName = CleanName(name);
         if (personId is { } pid)
         {
             pid = await ResolveAsync(pid, ct);
             person = await db.People.FirstOrDefaultAsync(p => p.Id == pid, ct) ?? throw new KeyNotFoundException();
+            if (cleanName is not null && person.Name != cleanName && await NamedAsync(cleanName, pid, ct) is not null)
+                throw new PersonNameTakenException(cleanName);
+        }
+        else if (cleanName is not null && await NamedAsync(cleanName, null, ct) is { } existing)
+        {
+            // A photo for a name someone already has is another photo of them.
+            person = await db.People.FirstAsync(p => p.Id == existing, ct);
         }
         else
         {
-            person = new Person { Id = Guid.NewGuid(), CreatedBy = user };
+            person = new Person { Id = Guid.NewGuid(), CreatedBy = actor.UserName };
             db.People.Add(person);
         }
-        if (!string.IsNullOrWhiteSpace(name)) person.Name = name.Trim().Length > 100 ? name.Trim()[..100] : name.Trim();
+        // Adding to someone who exists: only someone this editor may change.
+        if (db.Entry(person).State != EntityState.Added) await EnsurePersonInScopeAsync(person.Id, actor, ct);
+        if (cleanName is not null) person.Name = cleanName;
         person.UpdatedAt = DateTime.UtcNow;
 
         foreach (var f in faces)
@@ -448,15 +520,19 @@ public class FaceService(ApplicationDbContext db, ISettingsResolver settings, IA
         await db.SaveChangesAsync(ct);
         await RebuildReferencesAsync(person.Id, ct);
         await BumpGalleryVersionAsync(ct);
-        await audit.LogAsync("PersonEnrolled", null, user, null, $"{faces.Count} photo face(s) added to {person.Name ?? "unnamed"} ({person.Id})", ct);
+        await LogAsync(actor, "PersonEnrolled", $"{faces.Count} photo face(s) added to {person.Name ?? "unnamed"} ({person.Id})", ct);
         return person.Id;
     }
 
-    public async Task<List<PersonMergeSuggestion>> GetMergeSuggestionsAsync(int max, CancellationToken ct = default)
+    public async Task<List<PersonMergeSuggestion>> GetMergeSuggestionsAsync(int max, IReadOnlyCollection<Guid>? cameraIds = null, CancellationToken ct = default)
     {
         var distance = await settings.GetAsync(FaceSettings.ClusterDistanceKey, FaceSettings.DefaultClusterDistance, ct: ct);
         var minSimilarity = 1 - (distance + 0.1);
-        var people = await db.People.AsNoTracking().Where(p => p.CentroidEmbedding != null && !p.IsHidden)
+        var candidates = db.People.AsNoTracking().Where(p => p.CentroidEmbedding != null && !p.IsHidden);
+        // Only people this editor could merge: none of their faces on a camera outside theirs.
+        if (cameraIds is not null)
+            candidates = candidates.Where(p => !db.Faces.Any(f => f.PersonId == p.Id && !cameraIds.Contains(f.CameraId)));
+        var people = await candidates
             .Select(p => new { p.Id, p.Name, p.CoverFaceId, p.CentroidEmbedding, p.EmbeddingModel }).ToListAsync(ct);
         var centroids = people.Select(p => FaceSettings.FromBytes(p.CentroidEmbedding)).ToList();
 
@@ -475,7 +551,10 @@ public class FaceService(ApplicationDbContext db, ISettingsResolver settings, IA
         if (top.Count == 0) return [];
 
         var ids = top.SelectMany(p => new[] { people[p.A].Id, people[p.B].Id }).Distinct().ToList();
-        var references = (await db.PersonReferenceFaces.AsNoTracking().Where(r => ids.Contains(r.PersonId))
+        // Only references from the recognizer each person's centroid is in: after a recognizer
+        // switch a person holds both, and embeddings from two models can't be compared.
+        var references = (await db.PersonReferenceFaces.AsNoTracking()
+                .Where(r => ids.Contains(r.PersonId) && r.EmbeddingModel == r.Person.EmbeddingModel)
                 .Select(r => new { r.PersonId, r.Embedding }).ToListAsync(ct))
             .GroupBy(r => r.PersonId)
             .ToDictionary(g => g.Key, g => g.Select(r => FaceSettings.FromBytes(r.Embedding)).ToList());
@@ -491,6 +570,28 @@ public class FaceService(ApplicationDbContext db, ISettingsResolver settings, IA
         }
         return [.. suggestions.OrderByDescending(s => s.Similarity).Take(max)];
     }
+
+    // ── Who may change what ─────────────────────────────────────────────────
+
+    /// <summary>An editor limited to some cameras may change a person only when none of that person's
+    /// faces were seen on another camera (renaming, merging, or deleting them would change what
+    /// others see there). People with no camera faces (enrolled from photos) are anyone's.</summary>
+    private async Task EnsurePersonInScopeAsync(Guid personId, FaceActor actor, CancellationToken ct)
+    {
+        if (actor.CameraIds is not { } cameras) return;
+        if (await db.Faces.AnyAsync(f => f.PersonId == personId && !cameras.Contains(f.CameraId), ct))
+            throw new UnauthorizedAccessException("This person was also seen on cameras you can't review.");
+    }
+
+    private async Task EnsureFacesInScopeAsync(IReadOnlyCollection<long> faceIds, FaceActor actor, CancellationToken ct)
+    {
+        if (actor.CameraIds is not { } cameras) return;
+        if (await db.Faces.AnyAsync(f => faceIds.Contains(f.Id) && !cameras.Contains(f.CameraId), ct))
+            throw new UnauthorizedAccessException("Some of these faces are from cameras you can't review.");
+    }
+
+    private Task LogAsync(FaceActor actor, string action, string details, CancellationToken ct) =>
+        audit.LogAsync(action, actor.UserId, actor.UserName, actor.Ip, details, ct);
 
     // ── Gallery ─────────────────────────────────────────────────────────────
 

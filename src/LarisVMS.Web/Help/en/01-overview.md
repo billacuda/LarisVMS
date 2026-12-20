@@ -53,7 +53,7 @@ Widgets refresh every minute.
 
 The whole site works in a phone browser. The sidebar opens from the ☰ button at the top left.
 
-To install it as an app, open the site in Chrome on Android and choose **Install app** from the ⋮ menu. On iOS, open it in Safari and choose **Share → Add to Home Screen**. The app opens full screen, without the browser's address bar.
+To install it as an app, open the site in Chrome on Android and choose **Install app** from the ⋮ menu. On iOS, open it in Safari and choose **Share → Add to Home Screen**. The app opens full screen, without the browser's address bar. It opens on Live, on the view you used last; choose another [start page](/Help/users#start-page) if you like. Leave **Remember me** ticked when you sign in (it starts ticked in the app), and the app keeps you signed in between launches for as long as your role's session lasts.
 
 Installing needs a certificate the phone trusts. Browsers won't install a site using the self-signed certificate a fresh install starts with; see [Certificates](/Help/security#certificates).
 

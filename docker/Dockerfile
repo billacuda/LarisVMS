@@ -113,6 +113,7 @@ LABEL org.opencontainers.image.source="https://github.com/billacuda/LarisVMS" \
       org.opencontainers.image.url="https://www.larisvms.com/" \
       org.opencontainers.image.documentation="https://www.larisvms.com/docs/installation/" \
       org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="Billacuda Works" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.title="larisvms-${KIND}" \
       org.opencontainers.image.description="LarisVMS ${KIND} (open-source video management for IP cameras)"

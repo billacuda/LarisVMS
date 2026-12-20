@@ -6,6 +6,8 @@ Kameras hinzufügen, die Kameraliste, Streams, Geräteeinstellungen, Gruppen, Me
 
 Verwenden Sie **Kameras → Suchen**, um das LAN nach ONVIF-Geräten zu durchsuchen, oder **Kameras → Hinzufügen**, um eine Gerätedienst-URL (zum Beispiel `http://192.168.1.50/onvif/device_service`) und Zugangsdaten einzugeben. LarisVMS **fragt** die Kamera dann **ab**: Es liest ihre ONVIF-Fähigkeiten und Streams und wählt den Haupt- und den Nebenstream aus.
 
+Eine Kamera ohne ONVIF lässt sich stattdessen über ihre RTSP-Stream-Adressen hinzufügen: Wählen Sie unter **Verbinden über** die Option **RTSP-URL** und geben Sie die **URL des Haupt-Streams** ein (zum Beispiel `rtsp://192.168.1.50:554/stream1`) sowie, falls die Kamera einen hat, die **URL des Sub-Streams** mit geringerer Auflösung auf derselben Kamera. Ein Benutzername und ein Passwort in einer Adresse (`rtsp://user:password@…`) werden in die verschlüsselten Zugangsdaten der Kamera verschoben, und die Adresse wird ohne sie gespeichert. **Stream testen** fragt jeden Stream vom Server aus bei der Kamera an, ohne zu speichern, und zeigt, ob sie geantwortet hat, ob die Zugangsdaten funktioniert haben, und ihre Video- und Audio-Codecs. LarisVMS zeichnet H.264 und H.265 auf. Eine solche Kamera zeichnet auf, spielt ab und nutzt Bewegungs- und KI-Erkennung wie jede andere, aber PTZ, Kameraereignisse, Ereignis-Tags, Geräteeinstellungen, die Aufteilung mehrerer Kanäle, Herstellerintegrationen und ONVIF-Gegensprechen brauchen ONVIF. In der Kameraliste trägt sie ein **RTSP**-Badge.
+
 Weisen Sie einen **Aufzeichnungsknoten** zu, sonst zeichnet die Kamera nicht auf.
 
 ## Die Kameraliste
@@ -18,7 +20,7 @@ Kreuzen Sie Kameras an, um mehrere gleichzeitig zu bearbeiten: **Ausgewählte ei
 
 ## Neu abfragen
 
-**Neu abfragen** auf der Seite einer Kamera liest ihre Fähigkeiten und Streams erneut. Tun Sie das, nachdem Sie Auflösung, Codec oder Firmware der Kamera auf ihrer eigenen Weboberfläche geändert haben. Änderungen in den [Geräteeinstellungen](#device-settings) fragen automatisch neu ab. Eine Änderung der Geräte-URL fragt beim Speichern automatisch neu ab. **Einstellungen → Kameraeinstellungen** kann jede Kamera einmal täglich neu abfragen. Kameras werden nacheinander abgefragt, damit günstige Kameras ihre Aufzeichnungssitzungen nicht abbrechen. Stream-Namen und Aktivierungsstatus bleiben bei einer Neuabfrage erhalten.
+**Neu abfragen** auf der Seite einer Kamera liest ihre Fähigkeiten und Streams erneut. Tun Sie das, nachdem Sie Auflösung, Codec oder Firmware der Kamera auf ihrer eigenen Weboberfläche geändert haben. Änderungen in den [Geräteeinstellungen](#device-settings) fragen automatisch neu ab. Eine Änderung der Geräte-URL fragt beim Speichern automatisch neu ab. **Einstellungen → Kameraeinstellungen** kann jede Kamera einmal täglich neu abfragen. Kameras werden nacheinander abgefragt, damit günstige Kameras ihre Aufzeichnungssitzungen nicht abbrechen. Stream-Namen und Aktivierungsstatus bleiben bei einer Neuabfrage erhalten. Bei einer per RTSP-URL hinzugefügten Kamera prüft **Neu abfragen** jeden Stream wie **Stream testen** und aktualisiert seine Codecs; eine geänderte Stream-Adresse auf ihrer Seite wird beim Speichern geprüft.
 
 ## Streams
 

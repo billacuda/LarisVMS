@@ -9,6 +9,7 @@
 @inject ExternalInferenceProbe ExternalProbe
 @inject INodeService NodeService
 @inject NodeControlClient NodeControlClient
+@inject FaceReembedService FaceReembed
 
 <PageTitle>@L["settings.detection.aiDetectionSettings"] - @AppName</PageTitle>
 
@@ -337,12 +338,38 @@
             <input type="number" name="FaceUnknownRetentionDays" value="@FaceUnknownRetentionDays" min="0" max="3650" class="form-control" id="faceUnknownDays" style="max-width: 8rem;" />
         </SettingField>
         <SettingField Label="@L["settings.detection.faceModels"]" For="faceDetectorModel" Hint="@L["settings.detection.faceModelsHint"]" HelpLink="/Help/ai-detection#face-models">
-            <div class="d-flex flex-wrap gap-2">
-                <input name="FaceDetectorModel" value="@FaceDetectorModel" list="faceDetectorModels" class="form-control" id="faceDetectorModel" style="max-width: 14rem;" aria-label="@L["settings.detection.faceDetectorModel"]" />
-                <input name="FaceEmbedderModel" value="@FaceEmbedderModel" list="faceEmbedderModels" class="form-control" id="faceEmbedderModel" style="max-width: 14rem;" aria-label="@L["settings.detection.faceEmbedderModel"]" />
+            <div class="d-flex flex-wrap gap-3">
+                <div>
+                    <label for="faceDetectorModel" class="form-label small text-muted mb-1">@L["settings.detection.faceDetectorModel"]</label>
+                    <input name="FaceDetectorModel" value="@FaceDetectorModel" list="faceDetectorModels" class="form-control" id="faceDetectorModel" style="max-width: 14rem;" />
+                </div>
+                <div>
+                    <label for="faceEmbedderModel" class="form-label small text-muted mb-1">@L["settings.detection.faceEmbedderModel"]</label>
+                    <input name="FaceEmbedderModel" value="@FaceEmbedderModel" list="faceEmbedderModels" class="form-control" id="faceEmbedderModel" style="max-width: 14rem;" />
+                </div>
             </div>
             <datalist id="faceDetectorModels"><option value="@FaceSettings.DefaultDetectorModel"></option></datalist>
             <datalist id="faceEmbedderModels"><option value="@FaceSettings.DefaultEmbedderModel"></option></datalist>
+            <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                <button type="submit" name="Action" value="ReembedFaces" class="btn btn-outline-secondary btn-sm">@L["settings.detection.faceReembed"]</button>
+                @if (FaceReembed.Status is { Total: > 0 } reembed)
+                {
+                    <span class="text-muted small">
+                        @if (reembed.Running)
+                        {
+                            @L["settings.detection.faceReembedRunning", new { done = reembed.Done, total = reembed.Total }]
+                        }
+                        else if (reembed.Error is not null)
+                        {
+                            @L["settings.detection.faceReembedFailed", new { error = reembed.Error }]
+                        }
+                        else
+                        {
+                            @L["settings.detection.faceReembedDone", new { model = reembed.Model ?? "" }]
+                        }
+                    </span>
+                }
+            </div>
         </SettingField>
         <SettingField Label="@L["settings.detection.snapshotFaceNames"]" Hint="@L["settings.detection.snapshotFaceNamesHint"]">
             <div class="form-check mt-1">
@@ -613,8 +640,19 @@
         {
             case "RefreshLocalModels": await HandleRefreshLocalModelsAsync(); break;
             case "TestConnection": await HandleTestConnectionAsync(); break;
+            case "ReembedFaces": await HandleReembedFacesAsync(); break;
             default: await HandleSaveAsync(); break;
         }
+    }
+
+    /// <summary>Re-embeds reference faces with the saved recognizer (a rerun by hand; a recognizer
+    /// change queues one on Save). Unsaved edits on the form are dropped, like Refresh.</summary>
+    private async Task HandleReembedFacesAsync()
+    {
+        await LoadAsync();
+        FaceReembed.Queue();
+        SavedMessage = Loc.T("settings.detection.faceReembedQueued");
+        StatusIsError = false;
     }
 
     private async Task HandleSaveAsync()
@@ -673,6 +711,7 @@
             await Settings.GetAsync(FaceSettings.DetectorModelKey, FaceSettings.DefaultDetectorModel),
             await Settings.GetAsync(FaceSettings.EmbedderModelKey, FaceSettings.DefaultEmbedderModel),
             await Settings.GetAsync(FaceSettings.SnapshotNamesKey, false));
+        var oldFaceEmbedder = await Settings.GetAsync(FaceSettings.EmbedderModelKey, FaceSettings.DefaultEmbedderModel);
         // Same clamps the node config applies.
         FaceConfidence = Math.Clamp(FaceConfidence, 0.05, 0.99);
         FaceMinPx = FaceSettings.ClampMinFacePx(FaceMinPx);
@@ -851,6 +890,11 @@
         ExternalApiKey = null;
         SavedMessage = Loc.T("common.saved");
         StatusIsError = false;
+        if (!string.Equals(oldFaceEmbedder, FaceEmbedderModel, StringComparison.OrdinalIgnoreCase))
+        {
+            FaceReembed.Queue();
+            SavedMessage += " " + Loc.T("settings.detection.faceReembedQueued");
+        }
 
         // A global default affects every node, so trigger all of them — fire-and-forget, exactly like
         // the per-node override save on Admin/Nodes: this should take effect promptly rather than

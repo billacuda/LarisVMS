@@ -17,7 +17,7 @@ namespace LarisVMS.Infrastructure.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -2467,7 +2467,9 @@ namespace LarisVMS.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Name");
+                    b.HasIndex("Name")
+                        .IsUnique()
+                        .HasFilter("[Name] IS NOT NULL");
 
                     b.ToTable("People");
                 });
@@ -2506,10 +2508,10 @@ namespace LarisVMS.Infrastructure.Migrations
 
                     b.HasIndex("HourUtc");
 
+                    b.HasIndex("PersonId", "HourUtc");
+
                     b.HasIndex("CameraId", "HourUtc", "PersonId")
                         .IsUnique();
-
-                    b.HasIndex("PersonId", "HourUtc");
 
                     b.ToTable("PersonActivityHourly");
                 });
@@ -2531,6 +2533,44 @@ namespace LarisVMS.Infrastructure.Migrations
                     b.HasIndex("NewPersonId");
 
                     b.ToTable("PersonMergeRedirects");
+                });
+
+            modelBuilder.Entity("LarisVMS.Core.Entities.PersonPath", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("AtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("CameraId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("FaceId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("PersonId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AtUtc");
+
+                    b.HasIndex("FaceId")
+                        .IsUnique();
+
+                    b.HasIndex("PersonId");
+
+                    b.HasIndex("CameraId", "PersonId", "AtUtc");
+
+                    b.ToTable("PersonPaths");
                 });
 
             modelBuilder.Entity("LarisVMS.Core.Entities.PersonReferenceFace", b =>

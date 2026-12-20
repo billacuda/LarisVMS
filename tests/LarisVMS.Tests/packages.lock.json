@@ -793,7 +793,7 @@
         "type": "Project",
         "dependencies": {
           "Azure.Identity": "[1.*, )",
-          "LarisVMS.Core": "[0.224.0, )",
+          "LarisVMS.Core": "[0.224.1, )",
           "LarisVMS.Onvif": "[1.0.0, )",
           "MailKit": "[4.*, )",
           "Microsoft.AspNetCore.DataProtection.Abstractions": "[10.*, )",
@@ -815,14 +815,14 @@
       "larisvms.media": {
         "type": "Project",
         "dependencies": {
-          "LarisVMS.Core": "[0.224.0, )",
+          "LarisVMS.Core": "[0.224.1, )",
           "Microsoft.Extensions.Logging.Abstractions": "[10.*, )"
         }
       },
       "larisvms.node": {
         "type": "Project",
         "dependencies": {
-          "LarisVMS.Core": "[0.224.0, )",
+          "LarisVMS.Core": "[0.224.1, )",
           "LarisVMS.Media": "[1.0.0, )",
           "LarisVMS.Onvif": "[1.0.0, )",
           "LarisVMS.Relay": "[1.0.0, )",
@@ -838,13 +838,13 @@
       "larisvms.onvif": {
         "type": "Project",
         "dependencies": {
-          "LarisVMS.Core": "[0.224.0, )"
+          "LarisVMS.Core": "[0.224.1, )"
         }
       },
       "larisvms.proxy": {
         "type": "Project",
         "dependencies": {
-          "LarisVMS.Core": "[0.224.0, )",
+          "LarisVMS.Core": "[0.224.1, )",
           "LarisVMS.Relay": "[1.0.0, )",
           "Microsoft.Extensions.Hosting.Systemd": "[10.*, )",
           "Microsoft.Extensions.Hosting.WindowsServices": "[10.*, )",
@@ -873,7 +873,7 @@
         "type": "Project",
         "dependencies": {
           "Intel.ML.OnnxRuntime.EP.OpenVINO": "[1.8.1, )",
-          "LarisVMS.Core": "[0.224.0, )",
+          "LarisVMS.Core": "[0.224.1, )",
           "LarisVMS.Vision": "[1.0.0, )",
           "Microsoft.AI.DirectML": "[1.*, )",
           "Microsoft.ML.OnnxRuntime.DirectML": "[1.24.4, )",
@@ -910,8 +910,8 @@
       "Google.Protobuf": {
         "type": "CentralTransitive",
         "requested": "[3.*, )",
-        "resolved": "3.37.0",
-        "contentHash": "qyfUWUvKx/W+0PKypLFdM664RTkI8fCQPh3+35UsNTCVMstyhBJMmARhH1SsDLiE0tkovexp10QX6wYIPHarSA=="
+        "resolved": "3.37.1",
+        "contentHash": "VqdUbXoLypd3ujQCN4Z06LOlBDMUQT76pLHUhyZDBUdhFRbKUiNljmHyWWUx9MYCLAeenTVoe+mP2jaqnaUsbQ=="
       },
       "Intel.ML.OnnxRuntime.EP.OpenVINO": {
         "type": "CentralTransitive",
@@ -931,8 +931,8 @@
       "Markdig": {
         "type": "CentralTransitive",
         "requested": "[1.*, )",
-        "resolved": "1.6.0",
-        "contentHash": "rJEpDfPM8wrfXUgkNejjg2bJN9bciy44uVyRwKUI+92CnSmbaLeJTLPYcCdvgM4RFsKrhs8d2H2hO78yZpMl3g=="
+        "resolved": "1.8.0",
+        "contentHash": "FSbvOVANd1gIM1kPUaMnAQra4kxmvy/OVj3tS7ZpijDH5rk8Hs253y7aMpmQwGy8myOXM/a6VMcACu45hzP/OQ=="
       },
       "Microsoft.AI.DirectML": {
         "type": "CentralTransitive",
@@ -1057,8 +1057,8 @@
       "Microsoft.Graph": {
         "type": "CentralTransitive",
         "requested": "[6.*, )",
-        "resolved": "6.12.0",
-        "contentHash": "zyUHvEGB+igX8V2iyPg2UGbQ1ZMOAm/R5lmzC3PKUftDbJdvoPgmX0NxolN9eRQs/5isTR/kSPvitkzbfN2uhw==",
+        "resolved": "6.13.0",
+        "contentHash": "2e1M6dS5Zp8A5ksqN5ASPXsZUIBkoCiVrhq98TJXRKKYs7+AwNa+8ZYhxYCNiaQcDVDsVWMTYgLDaSJQPMDoIg==",
         "dependencies": {
           "Microsoft.Graph.Core": "4.0.1"
         }
@@ -1118,10 +1118,10 @@
       "Microting.EntityFrameworkCore.MySql": {
         "type": "CentralTransitive",
         "requested": "[10.*, )",
-        "resolved": "10.0.14",
-        "contentHash": "o1TXuewTu3cJNaJAzPtTZctJDgyrx1QnV8oHiGfWeYcGDyV0zx/AOEujQ8226Him6qcYsy2X3fFy13IgaFPI0Q==",
+        "resolved": "10.0.16",
+        "contentHash": "7Dpz1OF509hNiQcKzxZ5/p4awSFDi7alGKMBchQ4oNzDzAt2Wtauz9yeoXv+bd1fdFpUZE8kXkF2x61yamhQJg==",
         "dependencies": {
-          "Microsoft.EntityFrameworkCore.Relational": "[10.0.14, 10.0.999]",
+          "Microsoft.EntityFrameworkCore.Relational": "[10.0.16, 10.0.999]",
           "MySqlConnector": "2.6.2"
         }
       },

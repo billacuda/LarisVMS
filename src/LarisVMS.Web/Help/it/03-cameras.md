@@ -6,6 +6,8 @@ Aggiungere telecamere, l’elenco delle telecamere, i flussi, le impostazioni de
 
 Usi **Telecamere → Rileva** per scansionare la LAN alla ricerca di dispositivi ONVIF, oppure **Telecamere → Aggiungi** per inserire l’URL del servizio del dispositivo (ad esempio `http://192.168.1.50/onvif/device_service`) e le credenziali. LarisVMS poi **sonda** la telecamera: legge le sue funzionalità ONVIF e i suoi flussi e sceglie i flussi principale e secondario.
 
+Una telecamera senza ONVIF può essere aggiunta tramite gli indirizzi dei suoi flussi RTSP: in **Connetti con** scelga **URL RTSP**, poi inserisca l’**URL del flusso principale** (per esempio `rtsp://192.168.1.50:554/stream1`) e, se la telecamera ne ha uno, l’**URL del flusso secondario** a risoluzione più bassa sulla stessa telecamera. Un nome utente e una password scritti in un indirizzo (`rtsp://user:password@…`) vengono spostati nelle credenziali crittografate della telecamera, e l’indirizzo viene salvato senza di essi. **Prova flusso** richiede ogni flusso alla telecamera dal server, senza salvare, e mostra se ha risposto, se le credenziali hanno funzionato e i suoi codec video e audio. LarisVMS registra H.264 e H.265. Una telecamera così registra, riproduce ed esegue il rilevamento del movimento e IA come tutte le altre, ma PTZ, eventi della telecamera, tag evento, impostazioni del dispositivo, suddivisione multicanale, integrazioni dei produttori e audio bidirezionale ONVIF richiedono ONVIF. Nell’elenco delle telecamere mostra un badge **RTSP**.
+
 Assegni un **nodo di registrazione**, altrimenti la telecamera non registrerà.
 
 ## L’elenco delle telecamere
@@ -18,7 +20,7 @@ Selezioni delle telecamere per agire su più di una alla volta: **Riassegna sele
 
 ## Nuovo sondaggio
 
-**Sonda di nuovo** nella pagina di una telecamera rilegge le sue funzionalità e i suoi flussi. Lo faccia dopo aver cambiato risoluzione, codec o firmware della telecamera nella sua pagina web. Le modifiche fatte in [Impostazioni del dispositivo](#device-settings) provocano automaticamente un nuovo sondaggio. Cambiare l’URL del dispositivo provoca automaticamente un nuovo sondaggio al salvataggio. **Impostazioni → Impostazioni delle telecamere** può sondare di nuovo ogni telecamera una volta al giorno. Le telecamere vengono sondate una alla volta, così le telecamere economiche non perdono le sessioni di registrazione. I nomi dei flussi e gli indicatori di attivazione vengono conservati dopo un nuovo sondaggio.
+**Sonda di nuovo** nella pagina di una telecamera rilegge le sue funzionalità e i suoi flussi. Lo faccia dopo aver cambiato risoluzione, codec o firmware della telecamera nella sua pagina web. Le modifiche fatte in [Impostazioni del dispositivo](#device-settings) provocano automaticamente un nuovo sondaggio. Cambiare l’URL del dispositivo provoca automaticamente un nuovo sondaggio al salvataggio. **Impostazioni → Impostazioni delle telecamere** può sondare di nuovo ogni telecamera una volta al giorno. Le telecamere vengono sondate una alla volta, così le telecamere economiche non perdono le sessioni di registrazione. I nomi dei flussi e gli indicatori di attivazione vengono conservati dopo un nuovo sondaggio. Per una telecamera aggiunta tramite URL RTSP, **Sonda di nuovo** verifica ogni flusso come fa **Prova flusso** e ne aggiorna i codec; cambiare l’indirizzo di un flusso nella sua pagina lo verifica al salvataggio.
 
 ## Flussi
 

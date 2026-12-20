@@ -17,6 +17,7 @@ public static class PeopleStatus
         "cover-set" => (Loc.T("people.status.coverSet"), false),
         "merge-none" => (Loc.T("people.status.mergeNone"), true),
         "select-faces" => (Loc.T("people.status.selectFaces"), true),
+        "name-taken" => (Loc.T("people.status.nameTaken", new { name = error ?? "" }), true),
         "enroll-empty" => (Loc.T("people.status.enrollEmpty"), true),
         "enroll-too-large" => (Loc.T("people.status.enrollTooLarge"), true),
         "enroll-no-face" => (Loc.T("people.status.enrollNoFace"), true),

@@ -131,4 +131,31 @@ public sealed class LinuxApplyTests : IDisposable
         Assert.Null(LinuxApply.ServiceFor("sshd"));
         Assert.Null(LinuxApply.ServiceFor(null));
     }
+
+    [Fact]
+    public void AnUpdateFolderThatIsALink_IsRefused_AndNothingItPointsAtIsDeleted()
+    {
+        // A larisvms account that swaps its update folder for a link to the install folder must not
+        // get root to delete the installed binaries as "staged files".
+        var linked = Path.Combine(_root, "update-link");
+        try { Directory.CreateSymbolicLink(linked, InstallDir); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; } // no symlink rights (Windows without Developer Mode)
+        new LinuxUpdateRequest { RestartOnly = true }.WriteTo(InstallDir);
+
+        var result = LinuxApply.Run(Node, linked, InstallDir, (level, message) => _log.Add($"{level} {message}"),
+            (unit, _) => { _restarted.Add(unit); return true; });
+
+        Assert.Equal(1, result);
+        Assert.Empty(_restarted);
+        Assert.Equal("old node", File.ReadAllText(Path.Combine(InstallDir, "LarisVMS.Node")));
+        Assert.Equal("old vision", File.ReadAllText(Path.Combine(InstallDir, "LarisVMS.Vision.Service")));
+        Assert.Contains(_log, l => l.Contains("link"));
+    }
+
+    [Fact]
+    public void IsRealDirectory_IsFalse_ForAMissingFolder()
+    {
+        Assert.True(LinuxApply.IsRealDirectory(UpdateDir));
+        Assert.False(LinuxApply.IsRealDirectory(Path.Combine(_root, "nope")));
+    }
 }

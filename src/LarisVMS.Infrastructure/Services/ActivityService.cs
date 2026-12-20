@@ -191,14 +191,27 @@ public class ActivityService(ApplicationDbContext db, ActivityRollupService roll
         var zone = ResolveZone(camera.TimeZoneId);
         max = Math.Clamp(max, 1, 2000);
 
-        // Paths live on the detected objects, so only while the footage is kept.
+        // Copied into PersonPath by the hourly rollup, so they outlast the footage; the hours since,
+        // straight from the faces' tracked objects.
+        var synced = await new PersonActivityRollupService(db).GetPathsWatermarkAsync(ct) ?? from;
+        var tailFrom = synced > from ? synced : from;
+        var take = max * 2 + 1;
         var rows = await db.Faces.AsNoTracking()
             .Where(f => f.CameraId == cameraId && f.PersonId != null && personIds.Contains(f.PersonId.Value) && f.Person!.Name != null
-                && f.AtUtc >= from && f.DetectedObject != null && f.DetectedObject.Path != null)
+                && f.AtUtc >= tailFrom && f.DetectedObject != null && f.DetectedObject.Path != null)
             .OrderByDescending(f => f.AtUtc)
-            .Take(max * 2 + 1)
-            .Select(f => new { PersonId = f.PersonId!.Value, Name = f.Person!.Name!, f.AtUtc, Path = f.DetectedObject!.Path })
+            .Take(take)
+            .Select(f => new { PersonId = f.PersonId!.Value, Name = f.Person!.Name!, f.AtUtc, Path = f.DetectedObject!.Path! })
             .ToListAsync(ct);
+        if (rows.Count < take)
+        {
+            rows.AddRange(await db.PersonPaths.AsNoTracking()
+                .Where(p => p.CameraId == cameraId && personIds.Contains(p.PersonId) && p.AtUtc >= from && p.AtUtc < tailFrom)
+                .Join(db.People.Where(x => x.Name != null), p => p.PersonId, x => x.Id, (p, x) => new { p.PersonId, Name = x.Name!, p.AtUtc, p.Path })
+                .OrderByDescending(p => p.AtUtc)
+                .Take(take - rows.Count)
+                .ToListAsync(ct));
+        }
         var inHours = rows.Where(r => InHours(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(r.AtUtc, DateTimeKind.Utc), zone).Hour, fromHour, toHour)).ToList();
         var paths = inHours.Take(max)
             .Select(r => new PersonPathDto(r.PersonId, r.Name, DateTime.SpecifyKind(r.AtUtc, DateTimeKind.Utc),

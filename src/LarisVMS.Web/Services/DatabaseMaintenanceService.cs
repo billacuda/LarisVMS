@@ -15,8 +15,10 @@ namespace LarisVMS.Web.Services;
 /// when mildly so (<see cref="Decide"/>); the busiest clustered indexes are rebuilt leaving 10% free
 /// per page for those mid-range inserts. Rebuilds run online where the edition allows it
 /// (Enterprise / Developer); elsewhere offline, which at this database's size takes seconds.
-/// Statistics are refreshed afterwards. Needs the app's database login to own the database, as it
-/// already must for migrations; without that it logs a warning and tries again the next night.
+/// Statistics are refreshed afterwards, per table with changed rows (UPDATE STATISTICS). Not with
+/// sp_updatestats: that needs sysadmin or the database's actual owner (dbo), and a login in the
+/// db_owner role — as an install's normally is — was refused every night. Both need only ALTER on
+/// each table; without it, a warning is logged and it tries again the next night.
 /// </summary>
 public class DatabaseMaintenanceService(IServiceScopeFactory scopeFactory, ILogger<DatabaseMaintenanceService> logger) : BackgroundService
 {
@@ -53,6 +55,10 @@ public class DatabaseMaintenanceService(IServiceScopeFactory scopeFactory, ILogg
 
     internal static string Quote(string name) => "[" + name.Replace("]", "]]") + "]";
 
+    /// <summary>The UPDATE STATISTICS statement for one table. Names come from the catalog, and are
+    /// still bracket-quoted.</summary>
+    internal static string StatisticsStatement(string schema, string table) => $"UPDATE STATISTICS {Quote(schema)}.{Quote(table)}";
+
     /// <summary>How long until the next <see cref="RunAt"/>, local time.</summary>
     internal static TimeSpan UntilNextRun(DateTime nowLocal)
     {
@@ -75,7 +81,7 @@ public class DatabaseMaintenanceService(IServiceScopeFactory scopeFactory, ILogg
             }
             catch (SqlException ex) when (ex.Number is 1088 or 15247 or 297 or 229 or 262)
             {
-                logger.LogWarning(ex, "Database maintenance skipped — the app's database login can't alter indexes. Will try again tomorrow.");
+                logger.LogWarning(ex, "Database maintenance skipped — the app's database login can't alter indexes or statistics. Will try again tomorrow.");
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -85,6 +91,7 @@ public class DatabaseMaintenanceService(IServiceScopeFactory scopeFactory, ILogg
     }
 
     private sealed record IndexInfo(string Schema, string Table, string Index, bool Clustered, double Fragmentation, long Pages);
+    private sealed record TableName(string Schema, string Table);
 
     private async Task RunAsync(ApplicationDbContext db, CancellationToken ct)
     {
@@ -112,9 +119,23 @@ public class DatabaseMaintenanceService(IServiceScopeFactory scopeFactory, ILogg
 #pragma warning restore SCS0002
             done.Add($"{ix.Index} {(action == IndexAction.Rebuild ? "rebuilt" : "reorganized")} ({ix.Fragmentation:0}%)");
         }
-        await db.Database.ExecuteSqlRawAsync("EXEC sp_updatestats", ct);
+        // Only tables whose rows changed since their statistics were last taken, like sp_updatestats.
+        var changed = await db.Database.SqlQueryRaw<TableName>("""
+            SELECT DISTINCT s.name AS [Schema], t.name AS [Table]
+            FROM sys.tables t
+            JOIN sys.schemas s ON s.schema_id = t.schema_id
+            JOIN sys.stats st ON st.object_id = t.object_id
+            CROSS APPLY sys.dm_db_stats_properties(st.object_id, st.stats_id) sp
+            WHERE t.is_ms_shipped = 0 AND sp.modification_counter > 0
+            """).ToListAsync(ct);
+        foreach (var t in changed)
+        {
+#pragma warning disable SCS0002 // UPDATE STATISTICS takes no parameters: names come from sys.tables and are bracket-quoted (Quote)
+            await db.Database.ExecuteSqlRawAsync(StatisticsStatement(t.Schema, t.Table), ct);
+#pragma warning restore SCS0002
+        }
 
-        logger.LogInformation("Database maintenance done: {Indexes}; statistics updated.",
-            done.Count == 0 ? "no indexes needed attention" : string.Join(", ", done));
+        logger.LogInformation("Database maintenance done: {Indexes}; statistics updated on {Tables} table(s).",
+            done.Count == 0 ? "no indexes needed attention" : string.Join(", ", done), changed.Count);
     }
 }

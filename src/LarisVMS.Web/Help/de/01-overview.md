@@ -53,7 +53,7 @@ Widgets aktualisieren sich jede Minute.
 
 Die gesamte Website funktioniert im Browser eines Telefons. Die Seitenleiste öffnet sich über die Schaltfläche ☰ oben links.
 
-Um sie als App zu installieren, öffnen Sie die Website in Chrome unter Android und wählen Sie im Menü ⋮ **App installieren**. Unter iOS öffnen Sie sie in Safari und wählen **Teilen → Zum Home-Bildschirm**. Die App öffnet sich im Vollbild, ohne die Adressleiste des Browsers.
+Um sie als App zu installieren, öffnen Sie die Website in Chrome unter Android und wählen Sie im Menü ⋮ **App installieren**. Unter iOS öffnen Sie sie in Safari und wählen **Teilen → Zum Home-Bildschirm**. Die App öffnet sich im Vollbild, ohne die Adressleiste des Browsers. Sie öffnet sich auf **Live** mit der zuletzt verwendeten Ansicht; wählen Sie bei Bedarf eine andere [Startseite](/Help/users#start-page). Lassen Sie beim Anmelden **Angemeldet bleiben** angehakt (in der App ist es schon angehakt), dann bleibt die App zwischen den Starts angemeldet, so lange die Sitzung Ihrer Rolle dauert.
 
 Für die Installation ist ein Zertifikat nötig, dem das Telefon vertraut. Browser installieren keine Website mit dem selbstsignierten Zertifikat, mit dem eine neue Installation beginnt; siehe [Zertifikate](/Help/security#certificates).
 

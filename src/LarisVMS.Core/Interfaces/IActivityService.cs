@@ -39,8 +39,8 @@ public interface IActivityService
     Task<SceneHeatDto?> GetPersonSceneHeatAsync(Guid cameraId, IReadOnlySet<Guid>? accessible, string? range,
         IReadOnlyCollection<Guid> personIds, int? fromHour, int? toHour, CancellationToken ct = default);
 
-    /// <summary>Faces: the actual paths these named people walked on this camera (while the footage is
-    /// kept), newest first, at most <paramref name="max"/>.</summary>
+    /// <summary>Faces: the actual paths these named people walked on this camera (kept as long as the
+    /// activity history, past the footage: PersonPath), newest first, at most <paramref name="max"/>.</summary>
     Task<PersonPathsDto?> GetPersonPathsAsync(Guid cameraId, IReadOnlySet<Guid>? accessible, string? range,
         IReadOnlyCollection<Guid> personIds, int? fromHour, int? toHour, int max, CancellationToken ct = default);
 }

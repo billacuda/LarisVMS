@@ -88,6 +88,7 @@
             @if (_isAuthenticated)
             {
                 <a class="lv-navitem@(IsActive("/Notifications") ? " active" : "")" href="/Notifications" aria-current="@(IsActive("/Notifications") ? "page" : null)"><span aria-hidden="true">🔔</span> @L["nav.notifications"]</a>
+                <a class="lv-navitem@(IsActive("/Identity/Account/Preferences") ? " active" : "")" href="/Identity/Account/Preferences" aria-current="@(IsActive("/Identity/Account/Preferences") ? "page" : null)"><span aria-hidden="true">🪪</span> @L["nav.preferences"]</a>
                 <a class="lv-navitem@(IsActive("/Help") ? " active" : "")" href="/Help" aria-current="@(IsActive("/Help") ? "page" : null)"><span aria-hidden="true">❓</span> @L["nav.help"]</a>
             }
         </nav>

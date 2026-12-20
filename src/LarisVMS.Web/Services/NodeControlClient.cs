@@ -73,6 +73,37 @@ public sealed class NodeControlClient(IHttpClientFactory httpClientFactory, ILog
         }
     }
 
+    /// <summary>Faces: has the node's Vision Service recognize stored face thumbnails again with the
+    /// named models (re-embedding reference faces for a new recognizer). Null when the node can't be
+    /// reached or can't run those models; the message says why.</summary>
+    public async Task<(EmbedFacesResponse? Result, string? Error)> EmbedFacesAsync(Node node, EmbedFacesRequest body, CancellationToken ct = default)
+    {
+        if (node is not { LastIpAddress: { } ip, LivePort: { } port, MediaSigningKey: { } key })
+            return (null, null);
+
+        var token = MediaToken.IssueForNodeControl("faces-embed", key, TimeSpan.FromSeconds(120));
+        var client = httpClientFactory.CreateClient(LarisVMS.Core.Security.NodeTlsTargets.HttpClientName);
+        // The first batch may wait for the node to load (or fetch) the models.
+        client.Timeout = TimeSpan.FromMinutes(5);
+        try
+        {
+            var request = MediaTokenRequest.Create(HttpMethod.Post, $"http://{ip}:{port}/faces/embed?token={Uri.EscapeDataString(token)}", token);
+            request.Content = JsonContent.Create(body);
+            var response = await client.SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                var text = await response.Content.ReadAsStringAsync(ct);
+                return (null, text.Length > 300 ? text[..300] : text);
+            }
+            return (await response.Content.ReadFromJsonAsync<EmbedFacesResponse>(cancellationToken: ct), null);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            logger.LogInformation(ex, "Could not reach node {Node} ({Ip}:{Port}) to re-embed reference faces.", node.Name, ip, port);
+            return (null, null);
+        }
+    }
+
     /// <summary>Proxies a node's <c>POST /reconcile-now</c> — wakes its reconcile loop immediately
     /// instead of leaving it to notice a just-saved setting within its own 30s poll. Fire-and-forget
     /// by design from the caller's side: never throws, and a node that's briefly unreachable just means

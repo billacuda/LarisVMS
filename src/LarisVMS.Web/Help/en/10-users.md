@@ -34,6 +34,10 @@ With **Settings → Security → Confirm password for admin pages** on, admin pa
 
 Under **Settings → Users**, **Sign out** next to someone signs them out on every browser. They can sign in again; disable the account to keep them out.
 
+## Start page
+
+Select **Preferences** in the sidebar, or your name at the top of the page, to choose the page you see when you sign in, or when you open LarisVMS while you're still signed in. There are two choices: one for a browser and one for the app installed on a phone's home screen. A browser starts on the Dashboard and the installed app on Live, on the view you used last, until you pick something else. Only pages your role can open are offered.
+
 ## Roles
 
 A role is a named set of permissions, managed under **Settings → Roles**. Each role also has:

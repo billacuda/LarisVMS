@@ -7,6 +7,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.225.0] - 2026-12-19
+
+### ➕ Added
+
+- **Re-embed reference faces.** When you save a new face recognizer, a recorder recognizes each person's
+  reference faces again with it, so named people carry over instead of coming back as strangers. The old
+  ones stay, so switching back is free. **Re-embed reference faces** in Detection settings reruns it.
+  Once the first face from the new recognizer arrives, ungrouped faces are recognized again too and
+  regrouped, so faces nobody matched before can match now. Regrouped faces don't send face alerts.
+- **Start page.** Choose the page you land on when you sign in or open LarisVMS, one for a browser and
+  one for the installed phone app, under **Preferences** in the sidebar (or click your name at the top).
+  A browser still starts on the Dashboard; the installed app now starts on Live, on the view you used last.
+
+### ⚙️ Changed
+
+- **Fewer new people from one sighting.** A person in view across several detection spans was saved once
+  per span, and those copies alone could make a new unnamed person. Copies of one look now count once,
+  and later copies follow the person the first one is on.
+- **Groups match together.** Faces that each just miss a person, but whose average look matches, join
+  that person instead of becoming a new one.
+- **Unique person names.** Two people can no longer share a name (ignoring case), so alert rules and
+  the people picker never show the same name twice. Renaming someone to a name that's taken is refused
+  with a hint to merge instead, and enrolling a photo under an existing name adds it to that person.
+  Existing duplicates are renamed "Name (2)", "Name (3)", and so on; the one with the most faces keeps
+  the name.
+- **Publisher.** LarisVMS is now published by Billacuda Works: the copyright line, the publisher shown
+  for the Windows installers, and the vendor of the Linux packages and container images.
+- **Translations.** Help and the interface are complete again in all nine languages: cameras by RTSP
+  URL, AI accelerator modules, clearer faces and face pictures, re-computing reference faces, the
+  start page and Preferences, and paths kept after the footage.
+
+### 🛠️ Fixed
+
+- **Named people missing from People.** A named person whose faces had all aged out was hidden on the
+  People page but still listed in alert rules. They now show on the People page too.
+- **Use as picture.** A person's new picture didn't show until a hard refresh, because the browser kept
+  the old one. It shows straight away now.
+- **Switching the face recognizer.** Faces from the new recognizer were left ungrouped until the server
+  restarted. The server now switches over at the first new face and sends recorders the new gallery.
+  Merge suggestions no longer compare reference faces from two different recognizers.
+- **Face models fields.** The detector and recognizer boxes in Detection settings are labeled.
+- **Recognizer switch after a restart.** If the server restarted between saving a new recognizer and
+  the first face from it, the switch went unnoticed: other people's references weren't rebuilt and
+  ungrouped faces weren't regrouped. The server now remembers which recognizer it last switched to.
+- **Debug logging on recorders.** Setting the log level to Debug never reached the recorder's or the
+  Vision Service's own Debug lines, such as why a face was dropped. It does now, and the node no longer
+  repeats every Vision Service line in its own log at Debug.
+- **Person pages after the footage is gone.** A person's page lost its when-seen chart, where-seen list,
+  and first and last seen once their footage aged out, and **Show their paths** on the Activity page lost
+  their paths. Both now last as long as the activity history (400 days).
+- **Nightly database upkeep.** Refreshing statistics was refused every night unless the app's database
+  login owned the database outright, which a `db_owner` login doesn't. Statistics are now refreshed per
+  table, which needs only the access index upkeep already has.
+- **Staying signed in on phones.** The installed app asked you to sign in every time it opened.
+  **Remember me** now applies to Google and Microsoft sign-in too, and it starts ticked in the installed app.
+
+### 🔒 Security
+
+- **People and camera access.** Someone allowed to edit People but only some cameras could rename,
+  merge, hide, or delete people (and move or reject faces) seen on other cameras, and saw them in merge
+  suggestions. Those changes are now refused, and suggestions and **Remove unclear faces** cover only
+  their cameras.
+- **People in the audit log.** Changes to people now record who made them by account and address, like
+  every other audit entry.
+- **Linux update helper.** The root helper that installs a recorder's or proxy's update refuses an update
+  folder that has been replaced by a link, so it can't be pointed at other files.
+- **Unreadable settings.** A setting whose stored value can't be read still uses its default, but now
+  logs a warning naming it.
+- **Audit log export.** The CSV download is written as it's read, so a large audit log no longer has to
+  fit in the server's memory.
+
 ## [0.224.1] - 2026-12-11
 
 ### ⚙️ Changed
@@ -2362,7 +2433,8 @@ Only the 10 most recent versions are kept in this file. Older entries are archiv
 - [v0.21.1 – v0.40.0](changelog-archive/v0.21.1-to-v0.40.0.md) (2026-08-09 – 2026-08-11)
 - [v0.1.0 – v0.21.0](changelog-archive/v0.1.0-to-v0.21.0.md) (2026-08-08 – 2026-08-09)
 
-[Unreleased]: https://github.com/billacuda/LarisVMS/compare/v0.224.1...HEAD
+[Unreleased]: https://github.com/billacuda/LarisVMS/compare/v0.225.0...HEAD
+[0.225.0]: https://github.com/billacuda/LarisVMS/compare/v0.224.1...v0.225.0
 [0.224.1]: https://github.com/billacuda/LarisVMS/compare/v0.224.0...v0.224.1
 [0.224.0]: https://github.com/billacuda/LarisVMS/compare/v0.223.2...v0.224.0
 [0.223.2]: https://github.com/billacuda/LarisVMS/compare/v0.223.1...v0.223.2

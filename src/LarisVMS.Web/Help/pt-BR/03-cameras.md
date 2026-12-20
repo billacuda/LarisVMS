@@ -6,6 +6,8 @@ Adicionar câmeras, a lista de câmeras, streams, configurações do dispositivo
 
 Use **Câmeras → Descobrir** para varrer a LAN em busca de dispositivos ONVIF, ou **Câmeras → Adicionar** para informar a URL do serviço do dispositivo (por exemplo `http://192.168.1.50/onvif/device_service`) e as credenciais. O LarisVMS então **sonda** a câmera: lê seus recursos e streams ONVIF e escolhe os streams Principal e Secundário.
 
+Uma câmera sem ONVIF pode ser adicionada pelos endereços dos streams RTSP dela: em **Conectar com**, escolha **URL RTSP** e digite a **URL do stream principal** (por exemplo `rtsp://192.168.1.50:554/stream1`) e, se a câmera tiver, a **URL do substream** de resolução menor na mesma câmera. Um nome de usuário e uma senha escritos em um endereço (`rtsp://user:password@…`) são movidos para as credenciais criptografadas da câmera, e o endereço é salvo sem eles. **Testar stream** pede cada stream à câmera a partir do servidor, sem salvar, e mostra se ela respondeu, se as credenciais funcionaram e quais são os codecs de vídeo e áudio. O LarisVMS grava H.264 e H.265. Uma câmera assim grava, reproduz e faz detecção de movimento e de IA como qualquer outra, mas PTZ, eventos da câmera, tags de evento, configurações do dispositivo, divisão multicanal, integrações de fabricantes e áudio bidirecional ONVIF precisam de ONVIF. Ela mostra um selo **RTSP** na lista de câmeras.
+
 Atribua um **nó de gravação**, ou a câmera não gravará.
 
 ## A lista de câmeras
@@ -18,7 +20,7 @@ Marque câmeras para agir em várias de uma vez: **Reatribuir selecionadas ao n�
 
 ## Sondar novamente
 
-**Sondar novamente** na página de uma câmera lê seus recursos e streams outra vez. Faça isso depois de mudar a resolução, o codec ou o firmware da câmera na página web dela. As alterações feitas em [Configurações do dispositivo](#device-settings) sondam novamente de forma automática. Mudar a URL do dispositivo sonda novamente de forma automática ao salvar. **Configurações → Configurações das câmeras** pode sondar novamente todas as câmeras uma vez por dia. As câmeras são sondadas uma de cada vez, para que câmeras baratas não percam suas sessões de gravação. Os nomes de streams e os indicadores de ativação são mantidos numa nova sondagem.
+**Sondar novamente** na página de uma câmera lê seus recursos e streams outra vez. Faça isso depois de mudar a resolução, o codec ou o firmware da câmera na página web dela. As alterações feitas em [Configurações do dispositivo](#device-settings) sondam novamente de forma automática. Mudar a URL do dispositivo sonda novamente de forma automática ao salvar. **Configurações → Configurações das câmeras** pode sondar novamente todas as câmeras uma vez por dia. As câmeras são sondadas uma de cada vez, para que câmeras baratas não percam suas sessões de gravação. Os nomes de streams e os indicadores de ativação são mantidos numa nova sondagem. Para uma câmera adicionada por URL RTSP, **Sondar novamente** verifica cada stream como **Testar stream** faz e atualiza os codecs dela; alterar o endereço de um stream na página dela o verifica ao salvar.
 
 ## Streams
 

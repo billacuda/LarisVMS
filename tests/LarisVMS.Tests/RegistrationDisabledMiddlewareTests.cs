@@ -39,6 +39,7 @@ public class RegistrationDisabledMiddlewareTests
     [InlineData("/Identity/Account/TwoFactor", false)]
     [InlineData("/Identity/Account/LoginWith2fa", false)]
     [InlineData("/Identity/Account/Sessions", false)]
+    [InlineData("/Identity/Account/Preferences", false)]
     [InlineData("/Identity/Account/Confirm", false)]
     [InlineData("/Identity/Account/LoginWithRecoveryCode", true)]
     [InlineData("/Identity/Account/Manage/TwoFactorAuthentication", true)]

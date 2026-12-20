@@ -17,4 +17,20 @@ public static class FrameworkLogFilter
     /// pass. Evaluated per message, so a runtime level change takes effect without a restart.</summary>
     public static Func<LogLevel, bool> HiddenUnlessDebug(FileLoggerProvider provider) =>
         level => level >= LogLevel.Warning || provider.MinLevel <= LogLevel.Debug;
+
+    /// <summary>
+    /// The filter for the file logger itself: everything goes through to it, and it keeps only what
+    /// its own live <see cref="FileLoggerProvider.MinLevel"/> allows, except the framework categories
+    /// (<paramref name="frameworkPrefixes"/>), which stay hidden unless debugging.
+    /// Without it, the logging framework's default minimum (Information) drops the app's Debug lines
+    /// before the file logger sees them, so setting Logging.Level to Debug changed nothing for them.
+    /// A filter for one provider replaces the category filters for that provider, which is why the
+    /// framework categories are handled here as well.
+    /// </summary>
+    public static Func<string?, LogLevel, bool> ForFileLogger(FileLoggerProvider provider, params string[] frameworkPrefixes)
+    {
+        var hidden = HiddenUnlessDebug(provider);
+        return (category, level) => category is null || !frameworkPrefixes.Any(p => category.StartsWith(p, StringComparison.Ordinal))
+            || hidden(level);
+    }
 }
